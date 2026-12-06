@@ -747,8 +747,8 @@ app.post("/api/chat", requireAuth, async (req, res) => {
   const identityQuestion = latestUserMessage
     .toLowerCase()
     .replace(/[’']/g, "")
-    .replace(/[^\\p{L}\\p{N}\\s]/gu, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/[^\\p{L}\\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
     .trim();
   if (/^(?:what are you|who are you|what is this assistant|who made you|are you gemini|are you google gemini)$/.test(identityQuestion)) {
     return res.json({
@@ -820,9 +820,9 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       `[Source ${index + 1}] ${item.title || "Untitled"}\nURL: ${item.url || ""}\nPublished: ${item.published_date || "Not provided"}\nInformation: ${String(item.content || "").slice(0, 3500)}`
     ).join("\n\n");
     let driveContext = "";
-    const asksForDriveFiles = /\\b(?:show|list|find|what are|which are)\\b/i.test(latestUserMessage) &&
-      /\\b(?:my\\s+)?(?:google\\s+)?drive\\b/i.test(latestUserMessage) &&
-      /\\b(?:files|documents|items|contents)\\b/i.test(latestUserMessage);
+    const asksForDriveFiles = /\b(?:show|list|find|what are|which are)\b/i.test(latestUserMessage) &&
+      /\b(?:my\s+)?(?:google\s+)?drive\b/i.test(latestUserMessage) &&
+      /\b(?:files|documents|items|contents)\b/i.test(latestUserMessage);
     const workspaceConnection = openWorkspaceConnection(req);
     if (asksForDriveFiles) {
       if (!workspaceConnection || !workspaceConnection.services.includes("drive")) {
@@ -831,14 +831,14 @@ app.post("/api/chat", requireAuth, async (req, res) => {
         try {
           const driveFiles = await fetchWorkspaceDriveFiles(workspaceConnection, res);
           driveContext = driveFiles.length
-            ? "LIVE GOOGLE DRIVE FILES (retrieved from the signed-in user's connected Drive; at most 50 files):\\n" +
+            ? "LIVE GOOGLE DRIVE FILES (retrieved from the signed-in user's connected Drive; at most 50 files):\n" +
               driveFiles.map(file => JSON.stringify({
                 name: file.name || "Untitled",
                 type: file.mimeType || "Unknown",
                 url: file.webViewLink || "",
                 modifiedTime: file.modifiedTime || null
-              })).join("\\n") +
-              "\\nWhen answering, list file names and include their URLs as Markdown links when a URL is present. Explain this is a limited list if asked for all files."
+              })).join("\n") +
+              "\nWhen answering, list file names and include their URLs as Markdown links when a URL is present. Explain this is a limited list if asked for all files."
             : "Google Drive returned no files visible to this app.";
         } catch (error) {
           console.error("Google Drive chat listing failed:", error.status || "", error.message);
@@ -878,7 +878,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     const systemText = (webSearchRequested
       ? "You are AI Assistant, a helpful, clear, and safe AI assistant. The user asked for a web search. Answer using the supplied live web search results only for current factual claims. Synthesize the sources in your own words, mention uncertainty or conflicting information, and never invent facts or sources. If the results do not answer the question, say so. The source URLs will be displayed separately by the website.\n\nLIVE WEB SEARCH RESULTS:\n" + sourceContext
       : "You are AI Assistant, a helpful, clear, and safe AI assistant.") +
-      "\n\nCONNECTED EXTENSIONS CONTEXT:\n" + extensionContext;
+      "\n\nCONNECTED EXTENSIONS CONTEXT:\n" + extensionContext + (driveContext ? "\n\n" + driveContext : "");
 
     const contents = safeMessages.map((item) => ({
       role: item.role === "assistant" ? "model" : "user",
