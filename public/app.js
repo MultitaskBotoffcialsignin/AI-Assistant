@@ -376,14 +376,14 @@ function appendSearchSources(content, search) {
 
 
 const WORKSPACE_SERVICES = {
-  drive: { name: "Google Drive", id: "drive.file" },
-  docs: { name: "Google Docs", id: "documents" },
-  sheets: { name: "Google Sheets", id: "spreadsheets" },
-  slides: { name: "Google Slides", id: "presentations" },
-  forms: { name: "Google Forms", id: "forms.body" },
-  gmail: { name: "Gmail", id: "gmail.readonly gmail.compose" },
-  calendar: { name: "Google Calendar", id: "calendar.events" },
-  tasks: { name: "Google Tasks", id: "tasks" }
+  drive: { key: "drive", name: "Google Drive", id: "drive.file" },
+  docs: { key: "docs", name: "Google Docs", id: "documents" },
+  sheets: { key: "sheets", name: "Google Sheets", id: "spreadsheets" },
+  slides: { key: "slides", name: "Google Slides", id: "presentations" },
+  forms: { key: "forms", name: "Google Forms", id: "forms.body" },
+  gmail: { key: "gmail", name: "Gmail", id: "gmail.readonly gmail.compose" },
+  calendar: { key: "calendar", name: "Google Calendar", id: "calendar.events" },
+  tasks: { key: "tasks", name: "Google Tasks", id: "tasks" }
 };
 let pendingWorkspaceConnection = null;
 function showWorkspaceConnectionRequest(service) {
@@ -420,6 +420,7 @@ function findWorkspaceConnectRequest(prompt) {
 }
 document.querySelectorAll(".workspace-connect").forEach(button => {
   button.addEventListener("click", () => showWorkspaceConnectionRequest({
+    key: Object.keys(WORKSPACE_SERVICES).find(key => WORKSPACE_SERVICES[key].name === button.dataset.workspaceService) || "",
     name: button.dataset.workspaceService,
     id: button.dataset.apiId
   }));
@@ -432,8 +433,11 @@ $("connectionAllow")?.addEventListener("click", () => {
   const service = pendingWorkspaceConnection;
   closeWorkspaceConnectionRequest();
   if (!service) return;
-  toast(`${service.name} permission request approved locally. Google OAuth connection is not active yet.`);
-  addMessage("assistant", `You approved the request for ${service.name} (API: ${service.id}). The Google Workspace OAuth connection still needs to be configured before this service can access your account.`);
+  if (!service.key) {
+    toast("That Google Workspace service could not be identified.");
+    return;
+  }
+  window.location.href = `/api/workspace/connect/${encodeURIComponent(service.key)}`;
 });
 
 async function sendMessage(text) {
