@@ -110,3 +110,10 @@ body.auth-locked{overflow:hidden}
 .login-spinner{width:34px;height:34px;border:3px solid #303a54;border-top-color:#8c9aff;border-radius:50%;animation:login-spin .8s linear infinite}
 @keyframes login-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.login-spinner{animation:none}}
+
+/* GitHub extension connection status */
+.connected-app-card{align-items:flex-start}
+.extension-main{flex:1;min-width:0}
+.github-extension-icon{color:#d5d9e8;background:#242b3b}
+.integration-state.connected{color:#69d9a7}
+.extension-main .secondary-btn{margin-top:8px}
