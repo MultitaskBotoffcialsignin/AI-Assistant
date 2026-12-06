@@ -272,6 +272,25 @@ function openGithubConnection(req) {
   return null;
 }
 
+async function fetchGithubRepositories(connection) {
+  const response = await fetch("https://api.github.com/user/repos?visibility=all&affiliation=owner,collaborator,organization_member&sort=updated&per_page=100", {
+    headers: {
+      "Authorization": "Bearer " + connection.token,
+      "Accept": "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "AI-Assistant"
+    },
+    signal: AbortSignal.timeout(20_000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.message || "GitHub repository request failed");
+    error.status = response.status;
+    throw error;
+  }
+  return Array.isArray(data) ? data : [];
+}
+
 function classifyContent(text) {
   // Normalize common Unicode variations before applying conservative text rules.
   const value = String(text || "")
@@ -581,9 +600,35 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     const sourceContext = webResults.map((item, index) =>
       `[Source ${index + 1}] ${item.title || "Untitled"}\nURL: ${item.url || ""}\nPublished: ${item.published_date || "Not provided"}\nInformation: ${String(item.content || "").slice(0, 3500)}`
     ).join("\n\n");
-    const extensionContext = githubConnection
-      ? `GitHub extension connection status: CONNECTED. Connected GitHub username: @${githubConnection.login}. Only claim GitHub is connected to this signed-in user based on this server-provided status. Do not claim repository access or other GitHub capabilities unless separately implemented.`
+    let extensionContext = githubConnection
+      ? `GitHub extension connection status: CONNECTED. Connected GitHub username: @${githubConnection.login}. Do not claim to have read repository files unless their contents are explicitly included in the context.`
       : "GitHub extension connection status: NOT CONNECTED. Do not claim the user's GitHub account is connected.";
+
+    const asksForRepositories = /\\b(github|git hub|repository|repositories|repos)\\b/i.test(latestUserMessage) &&
+      /\\b(list|show|see|find|search|which|what|my|all|repositories|repos)\\b/i.test(latestUserMessage);
+    if (githubConnection && asksForRepositories) {
+      try {
+        const repositories = await fetchGithubRepositories(githubConnection);
+        const repoLines = repositories.map((repo) => JSON.stringify({
+          name: repo.full_name,
+          visibility: repo.private ? "private" : "public",
+          description: String(repo.description || "").slice(0, 300),
+          default_branch: repo.default_branch,
+          updated_at: repo.updated_at,
+          url: repo.html_url
+        }));
+        extensionContext += repositories.length
+          ? "\\n\\nLIVE GITHUB REPOSITORIES (fetched from GitHub for this request):\\n" + repoLines.join("\\n") +
+            "\\nTotal returned: " + repositories.length + ". The list is limited to the 100 most recently updated repositories."
+          : "\\n\\nGitHub successfully returned an empty repository list for this account.";
+      } catch (error) {
+        console.error("GitHub repository listing failed:", error.status || "", error.message);
+        if (error.status === 401 || error.status === 403) {
+          return res.status(502).json({ error: "GitHub could not provide repository access. Disconnect GitHub, reconnect it, and approve the repository permission." });
+        }
+        return res.status(502).json({ error: "Could not retrieve repositories from GitHub. Please try again." });
+      }
+    }
     const systemText = (webSearchRequested
       ? "You are AI Assistant, a helpful, clear, and safe AI assistant. The user asked for a web search. Answer using the supplied live web search results only for current factual claims. Synthesize the sources in your own words, mention uncertainty or conflicting information, and never invent facts or sources. If the results do not answer the question, say so. The source URLs will be displayed separately by the website.\n\nLIVE WEB SEARCH RESULTS:\n" + sourceContext
       : "You are AI Assistant, a helpful, clear, and safe AI assistant.") +
