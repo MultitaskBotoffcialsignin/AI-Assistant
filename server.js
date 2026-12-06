@@ -19,7 +19,11 @@ const ALEXA_SKILL_ID = process.env.ALEXA_SKILL_ID || "amzn1.ask.skill.9d0b4559-a
 app.disable("x-powered-by");
 // Render runs the app behind one trusted reverse proxy.
 app.set("trust proxy", 1);
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(helmet({
+  contentSecurityPolicy: false,
+  // Google Sign-In popup must be able to communicate with the opener window.
+  crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" }
+}));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false }));
 
 async function askGemini(message) {
