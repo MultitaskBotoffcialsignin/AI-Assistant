@@ -144,20 +144,6 @@ $("newChat").onclick=newChat;$("openSidebar").onclick=()=>$("sidebar").classList
 $("settingsButton").onclick=()=>toast("Account settings will be enabled with the authentication setup.");
 $("profileButton").onclick=()=>toast("You are browsing as a guest. Sign-in is not configured yet.");
 
-$("imageForm").addEventListener("submit",async e=>{
-  e.preventDefault();const prompt=$("imagePrompt").value.trim();if(!prompt)return toast("Describe the image first.");
-  const btn=$("generateButton");btn.disabled=true;btn.textContent="Generating…";$("imageResult").innerHTML='<div class="image-placeholder"><span>✧</span><strong>Creating your image…</strong><small>This can take a little while.</small></div>';
-  try {
-    const r=await fetch("/api/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,size:$("imageSize").value})});const data=await r.json();if(!r.ok)throw new Error(data.error||"Image generation failed.");
-    const img=document.createElement("img");img.className="generated-image";img.src=data.image;img.alt=prompt;
-    const wrap=document.createElement("div");wrap.style.cssText="width:100%;display:grid;justify-items:center;gap:12px;padding:14px";
-    const download=document.createElement("a");download.className="primary-btn";download.textContent="Download image";download.href=data.image;download.download="ai-assistant-image.png";download.style.textDecoration="none";
-    wrap.append(img,download);$("imageResult").replaceChildren(wrap);
-  } catch(error){$("imageResult").textContent=error.message;toast(error.message);}
-  finally{btn.disabled=false;btn.textContent="✦ Generate image";}
-});
-
-
 $("youtubeSearchForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const query = $("youtubeQuery").value.trim();
