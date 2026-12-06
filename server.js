@@ -198,6 +198,7 @@ app.get("/api/health", (_req, res) => {
     chatModel: process.env.AI_CHAT_MODEL || "gemini-3.5-flash-lite",
     integrations: {
       youtubeMusic: process.env.YOUTUBE_API_KEY ? "search_ready" : "needs_api_key",
+      webSearch: process.env.TAVILY_API_KEY ? "search_ready" : "needs_api_key",
       amazonMusic: "not_configured",
       alexa: "endpoint_ready"
     }
@@ -226,8 +227,46 @@ app.post("/api/chat", async (req, res) => {
   }
 
   try {
+    let webResults = [];
+    let searchQuery = "";
+    if (webSearchRequested) {
+      if (!process.env.TAVILY_API_KEY) {
+        return res.status(503).json({ error: "Tavily web search is not configured. Add TAVILY_API_KEY to Render Environment." });
+      }
+      searchQuery = [...safeMessages].reverse().find((item) => item.role === "user")?.content || "";
+      const searchResponse = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: process.env.TAVILY_API_KEY,
+          query: searchQuery.slice(0, 500),
+          search_depth: "basic",
+          topic: "general",
+          max_results: 6,
+          include_answer: false,
+          include_raw_content: false
+        }),
+        signal: AbortSignal.timeout(25_000)
+      });
+      const searchData = await searchResponse.json().catch(() => ({}));
+      if (!searchResponse.ok) {
+        console.error("Tavily search provider error:", searchResponse.status, searchData.detail || searchData.message || "Unknown provider error");
+        return res.status(502).json({ error: "Tavily Search API did not respond successfully. Check the TAVILY_API_KEY and try again." });
+      }
+      webResults = Array.isArray(searchData.results) ? searchData.results : [];
+      if (!webResults.length) {
+        return res.json({
+          reply: "I searched the web but couldn't find useful results for that request. Try using different search words.",
+          search: { requested: true, performed: false, queries: [searchQuery], sources: [] }
+        });
+      }
+    }
+
+    const sourceContext = webResults.map((item, index) =>
+      `[Source ${index + 1}] ${item.title || "Untitled"}\nURL: ${item.url || ""}\nPublished: ${item.published_date || "Not provided"}\nInformation: ${String(item.content || "").slice(0, 3500)}`
+    ).join("\n\n");
     const systemText = webSearchRequested
-      ? "You are AI Assistant, a helpful, clear, and safe AI assistant. The user has requested a web search. Use the Google Search tool to look for relevant public web information before answering. Do not claim you searched if you did not. Base current facts on retrieved sources."
+      ? "You are AI Assistant, a helpful, clear, and safe AI assistant. The user asked for a web search. Answer using the supplied live web search results only for current factual claims. Synthesize the sources in your own words, mention uncertainty or conflicting information, and never invent facts or sources. If the results do not answer the question, say so. The source URLs will be displayed separately by the website.\n\nLIVE WEB SEARCH RESULTS:\n" + sourceContext
       : "You are AI Assistant, a helpful, clear, and safe AI assistant.";
     const contents = safeMessages.map((item) => ({
       role: item.role === "assistant" ? "model" : "user",
@@ -246,10 +285,9 @@ app.post("/api/chat", async (req, res) => {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemText }] },
           contents,
-          ...(webSearchRequested ? { tools: [{ googleSearch: {} }] } : {}),
-          generationConfig: { temperature: webSearchRequested ? 1.0 : 0.7 }
+          generationConfig: { temperature: webSearchRequested ? 0.4 : 0.7 }
         }),
-        signal: AbortSignal.timeout(90_000)
+        signal: AbortSignal.timeout(60_000)
       }
     );
 
@@ -257,9 +295,7 @@ app.post("/api/chat", async (req, res) => {
     if (!upstream.ok) {
       const providerMessage = data.error?.message || data.message || "No error details returned";
       console.error("Gemini chat provider error:", upstream.status, providerMessage);
-      return res.status(502).json({
-        error: `Gemini returned HTTP ${upstream.status}. Check the server logs for the provider's error details.`
-      });
+      return res.status(502).json({ error: `Gemini returned HTTP ${upstream.status}. Please try again.` });
     }
 
     const reply = (data.candidates?.[0]?.content?.parts || [])
@@ -271,26 +307,29 @@ app.post("/api/chat", async (req, res) => {
       console.error("Gemini returned no text:", JSON.stringify(data.promptFeedback || data.candidates?.[0] || {}));
       return res.status(502).json({ error: "Gemini returned no text. Try a different message." });
     }
-    const grounding = data.candidates?.[0]?.groundingMetadata || {};
-    const sources = (grounding.groundingChunks || [])
-      .filter((chunk) => chunk.web?.uri)
-      .map((chunk) => ({
-        title: String(chunk.web.title || chunk.web.uri).slice(0, 300),
-        url: chunk.web.uri
-      }));
-    const searchQueries = (grounding.webSearchQueries || []).map((query) => String(query).slice(0, 300));
+    const sources = webResults.map((item) => ({
+      title: String(item.title || item.url || "Website").slice(0, 300),
+      url: String(item.url || ""),
+      snippet: String(item.content || "").slice(0, 500)
+    })).filter((item) => /^https?:\/\//i.test(item.url));
     res.json({
       reply,
       search: {
         requested: webSearchRequested,
-        performed: Boolean(sources.length || searchQueries.length || grounding.searchEntryPoint),
-        queries: searchQueries,
+        performed: Boolean(sources.length),
+        queries: webSearchRequested ? [searchQuery] : [],
         sources
       }
     });
   } catch (error) {
-    console.error("Gemini chat request failed:", error.message);
-    res.status(504).json({ error: "The Gemini request timed out or could not connect. Please try again." });
+    console.error("Chat request failed:", error.message);
+    const timedOut = error.name === "TimeoutError" || error.name === "AbortError";
+    return res.status(timedOut ? 504 : 502).json({
+      error: webSearchRequested
+        ? "Tavily Search or Gemini did not respond. Please try again soon."
+        : "Gemini could not connect. Please try again."
+    });
+  }
   }
 });
 
