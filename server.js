@@ -1149,7 +1149,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     const sheetUrlMatch = [...safeMessages].reverse().filter(item => item.role === "user")
       .map(item => item.content.match(new RegExp("https?://docs\\.google\\.com/spreadsheets/d/([a-zA-Z0-9_-]+)", "i"))).find(Boolean);
     const slidesUrlMatch = [...safeMessages].reverse().filter(item => item.role === "user")
-      .map(item => item.content.match(new RegExp("https?://docs\\\\.google\\\\.com/presentation/d/([a-zA-Z0-9_-]+)", "i"))).find(Boolean);
+      .map(item => item.content.match(new RegExp("https?://docs\\.google\\.com/presentation/d/([a-zA-Z0-9_-]+)", "i"))).find(Boolean);
     if (slidesUrlMatch) {
       if (!workspaceConnection || !workspaceConnection.services.includes("slides")) {
         slidesContext = "The user shared a Google Slides link, but Google Slides is not connected. Ask them to connect Google Slides in Extensions.";
