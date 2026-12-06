@@ -25,7 +25,7 @@ app.get("/api/health", (_req, res) => {
     chatModel: process.env.AI_CHAT_MODEL || "gemini-3.5-flash-lite",
     imageConfigured: Boolean(process.env.AI_API_KEY),
     integrations: {
-      youtubeMusic: "not_configured",
+      youtubeMusic: process.env.YOUTUBE_API_KEY ? "search_ready" : "needs_api_key",
       amazonMusic: "not_configured"
     }
   });
@@ -96,6 +96,52 @@ app.post("/api/chat", async (req, res) => {
   } catch (error) {
     console.error("Gemini chat request failed:", error.message);
     res.status(504).json({ error: "The Gemini request timed out or could not connect. Please try again." });
+  }
+});
+
+
+app.get("/api/youtube/search", async (req, res) => {
+  const query = String(req.query.q || "").trim().slice(0, 100);
+  if (query.length < 2) {
+    return res.status(400).json({ error: "Enter at least 2 characters to search YouTube." });
+  }
+  if (!process.env.YOUTUBE_API_KEY) {
+    return res.status(503).json({ error: "YouTube search is not configured. Add YOUTUBE_API_KEY to the server environment." });
+  }
+
+  try {
+    const params = new URLSearchParams({
+      key: process.env.YOUTUBE_API_KEY,
+      part: "snippet",
+      q: query,
+      type: "video",
+      maxResults: "8",
+      safeSearch: "moderate",
+      videoEmbeddable: "true",
+      regionCode: "US"
+    });
+    const upstream = await fetch(
+      `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
+      { signal: AbortSignal.timeout(20_000) }
+    );
+    const data = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      console.error("YouTube search provider error:", upstream.status, data.error?.message || "Unknown provider error");
+      return res.status(502).json({ error: "YouTube search failed. Check the API key and YouTube Data API settings." });
+    }
+
+    const items = (data.items || [])
+      .filter(item => item.id?.videoId && item.snippet)
+      .map(item => ({
+        videoId: item.id.videoId,
+        title: item.snippet.title || "Untitled video",
+        channelTitle: item.snippet.channelTitle || "YouTube channel",
+        thumbnail: item.snippet.thumbnails?.medium?.url || item.snippet.thumbnails?.default?.url || ""
+      }));
+    res.json({ items });
+  } catch (error) {
+    console.error("YouTube search request failed:", error.message);
+    res.status(504).json({ error: "YouTube search timed out or could not connect. Please try again." });
   }
 });
 
