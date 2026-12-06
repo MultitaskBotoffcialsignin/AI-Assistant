@@ -460,6 +460,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
 
   // Read the signed-in user's GitHub extension connection for this chat request.
   const latestUserMessage = [...safeMessages].reverse().find((item) => item.role === "user")?.content || "";
+// GitHub extension status is checked server-side for the signed-in user.
   const githubConnection = openGithubConnection(req);
   const asksGithubStatus = /\b(github|git hub)\b/i.test(latestUserMessage) &&
     /\b(connect(?:ed|ion)?|link(?:ed)?|authori[sz]ed|account|status)\b/i.test(latestUserMessage);
