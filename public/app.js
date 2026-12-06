@@ -178,17 +178,17 @@ function parseMusicCommand(prompt) {
 async function handleMusicCommand(command, activity = () => {}) {
   if (command.action === "play") {
     if (!command.query) throw new Error("Tell me which song to play.");
-    activity("globe", "Opening YouTube", "Connecting to YouTube search...");
-    activity("search", "Searching YouTube", `Looking for “${command.query}”...`);
+    await activity("globe", "Opening YouTube", "Connecting to YouTube search...");
+    await activity("search", "Searching YouTube", `Looking for “${command.query}”...`);
     const results = await findYouTubeVideos(command.query);
     if (!results.length) {
-      activity("x-circle", "No results found", "Try a different search.");
+      await activity("x-circle", "No results found", "Try a different search.");
       throw new Error("I couldn't find an embeddable YouTube video for that search.");
     }
-    activity("check-circle", "Found a match", `Found ${results.length} matching result(s).`);
-    activity("music", "Loading player", "Preparing your selected video...");
+    await activity("check-circle", "Found a match", `Found ${results.length} matching result(s).`);
+    await activity("music", "Loading player", "Preparing your selected video...");
     const result = enqueueYouTubeVideo(results[0]);
-    activity("check-circle", result.started ? "Now playing" : "Added to queue", results[0].title);
+    await activity("check-circle", result.started ? "Now playing" : "Added to queue", results[0].title);
     return result.started
       ? `Playing ${results[0].title} by ${results[0].channelTitle} from YouTube.`
       : `Added ${results[0].title} to the queue at position ${result.position}.`;
@@ -218,7 +218,7 @@ async function handleMusicCommand(command, activity = () => {}) {
   return "I couldn't understand that music command.";
 }
 
-function showActivity(row, icon, title, detail) {
+async function showActivity(row, icon, title, detail) {
   const content = row.querySelector(".message-content");
   let panel = content.querySelector(".activity-panel");
   if (!panel) {
@@ -260,6 +260,8 @@ function showActivity(row, icon, title, detail) {
   }
   progress.classList.add("is-running");
   row.scrollIntoView({block:"nearest",behavior:"smooth"});
+  // Keep each real status visible before the next step is added.
+  await new Promise(resolve => setTimeout(resolve, 900));
 }
 
 async function sendMessage(text) {
