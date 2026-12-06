@@ -149,12 +149,20 @@ function parseMusicCommand(prompt) {
   return null;
 }
 
-async function handleMusicCommand(command) {
+async function handleMusicCommand(command, activity = () => {}) {
   if (command.action === "play") {
     if (!command.query) throw new Error("Tell me which song to play.");
+    activity("globe", "Opening YouTube", "Connecting to YouTube search...");
+    activity("search", "Searching YouTube", `Looking for “${command.query}”...`);
     const results = await findYouTubeVideos(command.query);
-    if (!results.length) throw new Error("I couldn't find an embeddable YouTube video for that search.");
+    if (!results.length) {
+      activity("x-circle", "No results found", "Try a different search.");
+      throw new Error("I couldn't find an embeddable YouTube video for that search.");
+    }
+    activity("check-circle", "Found a match", `Found ${results.length} matching result(s).`);
+    activity("music", "Loading player", "Preparing your selected video...");
     const result = enqueueYouTubeVideo(results[0]);
+    activity("check-circle", result.started ? "Now playing" : "Added to queue", results[0].title);
     return result.started
       ? `Playing ${results[0].title} by ${results[0].channelTitle} from YouTube.`
       : `Added ${results[0].title} to the queue at position ${result.position}.`;
@@ -184,15 +192,49 @@ async function handleMusicCommand(command) {
   return "I couldn't understand that music command.";
 }
 
+function showActivity(row, icon, title, detail) {
+  const content = row.querySelector(".message-content");
+  let panel = content.querySelector(".activity-panel");
+  if (!panel) {
+    content.replaceChildren();
+    panel = document.createElement("div");
+    panel.className = "activity-panel";
+    const heading = document.createElement("div");
+    heading.className = "activity-heading";
+    heading.textContent = "Live activity";
+    panel.append(heading);
+    content.append(panel);
+  }
+  panel.querySelectorAll(".activity-step.active").forEach(step => {
+    step.classList.remove("active");
+    step.classList.add("complete");
+  });
+  const step = document.createElement("div");
+  step.className = "activity-step active";
+  const symbol = document.createElement("span");
+  symbol.className = "activity-icon";
+  symbol.textContent = ({globe:"🌐",search:"🔎","check-circle":"✓",music:"🎵","x-circle":"✕"})[icon] || "•";
+  const words = document.createElement("span");
+  words.className = "activity-words";
+  const name = document.createElement("strong");
+  name.textContent = title;
+  const description = document.createElement("small");
+  description.textContent = detail;
+  words.append(name, description);
+  step.append(symbol, words);
+  panel.append(step);
+  row.scrollIntoView({block:"nearest",behavior:"smooth"});
+}
+
 async function sendMessage(text) {
   const prompt=text.trim();if(!prompt||state.busy)return;
   state.busy=true;$("sendButton").disabled=true;$("welcome").style.display="none";
   state.messages.push({role:"user",content:prompt});addMessage("user",prompt);
   const musicCommand = parseMusicCommand(prompt);
   if (musicCommand) {
-    const pending = addMessage("assistant", "Working on your music request…");
+    const pending = addMessage("assistant", "");
     try {
-      const reply = await handleMusicCommand(musicCommand);
+      const reply = await handleMusicCommand(musicCommand, (icon, title, detail) => showActivity(pending, icon, title, detail));
       pending.querySelector(".message-content").textContent = reply;
       state.messages.push({role:"assistant",content:reply});saveCurrentChat();
     } catch(error) {
@@ -232,7 +274,11 @@ $("youtubeSearchForm").addEventListener("submit", async (e) => {
   const button = $("youtubeSearchButton");
   button.disabled = true;
   button.textContent = "Searching…";
-  $("youtubeResults").textContent = "Searching YouTube…";
+  $("youtubeResults").replaceChildren();
+  const searchStatus = document.createElement("p");
+  searchStatus.className = "search-status";
+  searchStatus.textContent = "🔎 Searching YouTube…";
+  $("youtubeResults").append(searchStatus);
   try {
     const response = await fetch(`/api/youtube/search?q=${encodeURIComponent(query)}`);
     const data = await response.json();
