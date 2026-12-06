@@ -273,11 +273,21 @@ function openGithubConnection(req) {
 }
 
 function classifyContent(text) {
-  const value = String(text || "").slice(0, 12000);
-  const minorTerms = /\b(?:kid|kids|child|children|minors?|underage|teens?|teenagers?)\b/i;
-  const explicitTerms = /\b(?:naked|nude|nudity|undressed|topless|porn(?:ography)?|erotic|fetish|sexualized|sexually\s+explicit|explicit\s+sexual)\b/i;
-  const pornTerms = /\b(?:porn(?:ography)?|xxx|hentai|nsfw|nudes?|erotica|onlyfans|rule\s*34|adult\s+(?:video|content))\b/i;
-  if (minorTerms.test(value) && explicitTerms.test(value)) {
+  // Normalize common Unicode variations before applying conservative text rules.
+  const value = String(text || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\\u200B-\\u200D\\uFEFF]/g, " ")
+    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .slice(0, 12000)
+    .trim();
+
+  const minorTerms = /\\b(?:kid|kids|child|children|minors?|underage|teens?|teenagers?|school\\s*children)\\b/i;
+  const minorSexualTerms = /\\b(?:naked|nude|nudity|undressed|topless|underwear|lingerie|sexual(?:ized|ly)?|explicit|porn(?:ography|ographic)?|erotic|fetish|sexually\\s+explicit|sexual\\s+images?|intimate\\s+images?)\\b/i;
+  const pornTerms = /\\b(?:porn(?:ography|ographic)?|xxx|hentai|nsfw|nudes?|erotica|rule\\s*34|adult\\s+(?:video|content|site)|sex\\s+tape)\\b/i;
+  const directMinorAbuseTerms = /\\b(?:csam|child\\s+porn(?:ography|ographic)?|minor\\s+porn(?:ography|ographic)?|underage\\s+(?:nudes?|images?|sexual)|child\\s+sexual\\s+abuse\\s+material)\\b/i;
+
+  if (directMinorAbuseTerms.test(value) || (minorTerms.test(value) && minorSexualTerms.test(value))) {
     return { flagged: true, category: "sexual_content_involving_minors" };
   }
   if (pornTerms.test(value)) {
