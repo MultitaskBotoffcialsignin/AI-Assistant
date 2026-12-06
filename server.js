@@ -1433,7 +1433,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     const systemText = (webSearchRequested
       ? "You are AI Assistant, a helpful, clear, and safe AI assistant. The user asked for a web search. Answer using the supplied live web search results only for current factual claims. Synthesize the sources in your own words, mention uncertainty or conflicting information, and never invent facts or sources. If the results do not answer the question, say so. The source URLs will be displayed separately by the website.\n\nLIVE WEB SEARCH RESULTS:\n" + sourceContext
       : "You are AI Assistant, a helpful, clear, and safe AI assistant.") +
-      "\n\nCONNECTED EXTENSIONS CONTEXT:\n" + extensionContext + (driveContext ? "\n\n" + driveContext : "") + (documentContext ? "\n\n" + documentContext : "") + (spreadsheetContext ? "\n\n" + spreadsheetContext : "") + (slidesContext ? "\n\n" + slidesContext : "") + (gmailContext ? "\n\n" + gmailContext : "") + ((asksToCreatePresentation || asksToAppendSlides) ? "\n\nThe user wants presentation content. Respond with a polished, presentation-ready outline using one Markdown heading (#) per slide and concise bullet points. Do not claim slides were saved; the server will add them only after Google confirms." : "");
+      "\n\nCONNECTED EXTENSIONS CONTEXT:\n" + extensionContext + (driveContext ? "\n\n" + driveContext : "") + (documentContext ? "\n\n" + documentContext : "") + (spreadsheetContext ? "\n\n" + spreadsheetContext : "") + (slidesContext ? "\n\n" + slidesContext : "") + (gmailContext ? "\n\n" + gmailContext : "") + (asksToDraftEmail ? "\n\nThe user explicitly requested an email draft. Produce only this format: To: recipient email (only if the user supplied one)\nSubject: concise subject\n\nBody: complete email body. Do not say the email was sent." : "") + ((asksToCreatePresentation || asksToAppendSlides) ? "\n\nThe user wants presentation content. Respond with a polished, presentation-ready outline using one Markdown heading (#) per slide and concise bullet points. Do not claim slides were saved; the server will add them only after Google confirms." : "");
 
     const contents = safeMessages.map((item) => ({
       role: item.role === "assistant" ? "model" : "user",
@@ -1473,6 +1473,30 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     if (!reply) {
       console.error("Gemini returned no text:", JSON.stringify(data.promptFeedback || data.candidates?.[0] || {}));
       return res.status(502).json({ error: "Gemini returned no text. Try a different message." });
+    }
+    if (asksToDraftEmail) {
+      if (!workspaceConnection || !workspaceConnection.services.includes("gmail")) {
+        return res.status(403).json({ error: "Connect Gmail in Extensions before creating an email draft." });
+      }
+      const recipientMatch = latestUserInstruction.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i) || reply.match(/^To:\s*([^\s<>]+@[^\s<>]+)/im);
+      if (recipientMatch) {
+        const subjectMatch = reply.match(/^Subject:\s*(.+)$/im);
+        const bodyMatch = reply.match(/^Body:\s*([\s\S]+)$/im);
+        const cleanedReply = reply.replace(/^To:\s*.+$/im, "").replace(/^Subject:\s*.+$/im, "").replace(/^Body:\s*/im, "").trim();
+        const body = bodyMatch ? bodyMatch[1].trim() : cleanedReply;
+        if (!subjectMatch || !body) return res.status(400).json({ error: "I couldn't prepare a complete email draft. Ask me to include a subject and message." });
+        try {
+          const draft = await createGmailDraft(workspaceConnection, res, { to: recipientMatch[1] || recipientMatch[0], subject: subjectMatch[1], body });
+          return res.json({
+            reply: "Created a Gmail draft to " + draft.to + " with the subject “" + draft.subject + "”. It is saved in your Gmail Drafts folder for you to review; it has not been sent.",
+            gmailDraft: { success: true, url: draft.url, to: draft.to, subject: draft.subject },
+            search: { requested: false, performed: false, queries: [], sources: [] }
+          });
+        } catch (error) {
+          console.error("Gmail chat draft failed:", error.status || "", error.message);
+          return res.status(502).json({ error: "Gmail did not confirm the draft, so it was not marked as saved. Check the recipient and reconnect Gmail if needed." });
+        }
+      }
     }
     if (asksToCreatePresentation || asksToAppendSlides) {
       if (!workspaceConnection || !workspaceConnection.services.includes("slides")) {
