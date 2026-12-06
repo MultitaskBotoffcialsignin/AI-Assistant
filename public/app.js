@@ -588,7 +588,14 @@ async function loadGoogleSignIn() {
       }, 100);
     });
     await waitForGoogle();
-    google.accounts.id.initialize({ client_id: config.clientId, callback: window.handleGoogleCredential });
+    google.accounts.id.initialize({
+      client_id: config.clientId,
+      callback: window.handleGoogleCredential,
+      ux_mode: "popup",
+      auto_select: false,
+      cancel_on_tap_outside: true
+    });
+    $("googleSignInButton").replaceChildren();
     google.accounts.id.renderButton($("googleSignInButton"), {
       theme: "filled_black", size: "large", shape: "pill", text: "continue_with", width: 280
     });
@@ -599,26 +606,37 @@ async function loadGoogleSignIn() {
 window.handleGoogleCredential = async (response) => {
   const errorBox = $("authError");
   if (errorBox) errorBox.textContent = "";
+  if (!response?.credential) {
+    if (errorBox) errorBox.textContent = "Google did not return a sign-in credential. Please try again.";
+    showAuthGate(true);
+    return;
+  }
+
   try {
     const result = await fetch("/api/auth/google", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ credential: response.credential })
     });
-    const data = await result.json();
-    if (!result.ok) throw new Error(data.error || "Google sign-in failed.");
-    showAuthGate(false);
+    const data = await result.json().catch(() => ({}));
+    if (!result.ok) throw new Error(data.error || `Google sign-in failed (HTTP ${result.status}).`);
+
     showLoginStatus(data.user?.email || "your Google account");
-    const sessionResponse = await fetch("/api/me");
-    const sessionData = await sessionResponse.json();
+    const sessionResponse = await fetch("/api/me", { credentials: "same-origin", cache: "no-store" });
+    const sessionData = await sessionResponse.json().catch(() => ({}));
     if (!sessionResponse.ok || !sessionData.authenticated || !sessionData.user) {
-      throw new Error("Google authorized your account, but the website could not confirm your login session. Please try again.");
+      throw new Error("Google verified your account, but the website did not receive your login session. Please try again.");
     }
+
     updateProfile(sessionData.user);
+    showAuthGate(false);
     hideLoginStatus();
     toast("Signed in successfully.");
   } catch (error) {
-    if (errorBox) errorBox.textContent = error.message;
+    hideLoginStatus();
+    showAuthGate(true);
+    if (errorBox) errorBox.textContent = error.message || "Google sign-in failed. Please try again.";
   }
 };
 async function checkAuthentication() {
