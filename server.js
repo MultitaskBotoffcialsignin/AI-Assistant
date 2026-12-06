@@ -22,7 +22,7 @@ app.get("/api/health", (_req, res) => {
     status: "ok",
     app: "AI Assistant",
     aiConfigured: Boolean(process.env.AI_API_KEY),
-    chatModel: process.env.AI_CHAT_MODEL || "gemini-2.5-flash",
+    chatModel: process.env.AI_CHAT_MODEL || "gemini-3.5-flash-lite",
     imageConfigured: Boolean(process.env.AI_API_KEY),
     integrations: {
       youtubeMusic: "not_configured",
@@ -56,7 +56,7 @@ app.post("/api/chat", async (req, res) => {
       parts: [{ text: item.content }]
     }));
 
-    const model = process.env.AI_CHAT_MODEL || "gemini-2.5-flash";
+    const model = process.env.AI_CHAT_MODEL || "gemini-3.5-flash-lite";
     const upstream = await fetch(
       `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`,
       {
@@ -113,7 +113,7 @@ app.post("/api/images", async (req, res) => {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: process.env.AI_IMAGE_MODEL || "gemini-2.5-flash-image",
+        model: process.env.AI_IMAGE_MODEL || "gemini-3.5-flash-lite-image",
         prompt,
         size: ["1024x1024", "1536x1024", "1024x1536"].includes(req.body?.size) ? req.body.size : "1024x1024"
       }),
