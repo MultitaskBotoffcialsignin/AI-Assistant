@@ -1,0 +1,90 @@
+const $ = (id) => document.getElementById(id);
+const state = { messages: [], chats: [], activeView: "chat", busy: false };
+const views = { chat: "chatView", images: "imagesView", music: "musicView", extensions: "extensionsView" };
+
+function toast(message) {
+  const el = $("toast"); el.textContent = message; el.classList.add("show");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove("show"), 2800);
+}
+function switchView(name) {
+  if (!views[name]) return;
+  state.activeView = name;
+  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+  $(views[name]).classList.add("active");
+  document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+  $("pageName").textContent = ({chat:"AI Chat",images:"Image Studio",music:"Music",extensions:"Extensions"})[name];
+  $("sidebar").classList.remove("open");
+}
+function addMessage(role, content, isError = false) {
+  const row = document.createElement("div"); row.className = "message " + role;
+  const avatar = document.createElement("div"); avatar.className = "message-avatar"; avatar.textContent = role === "user" ? "U" : "✦";
+  const body = document.createElement("div"); body.className = "message-content" + (isError ? " message-error" : ""); body.textContent = content;
+  row.append(avatar, body); $("messages").append(row); row.scrollIntoView({block:"nearest",behavior:"smooth"});
+  return row;
+}
+function updateHistory() {
+  const list = $("historyList"); list.replaceChildren();
+  if (!state.chats.length) { const empty=document.createElement("div");empty.className="empty-history";empty.textContent="Your conversations will appear here.";list.append(empty);return; }
+  state.chats.slice().reverse().forEach(chat => { const b=document.createElement("button");b.className="history-entry";b.textContent=chat.title;b.onclick=()=>loadChat(chat.id);list.append(b); });
+}
+function saveCurrentChat() {
+  if (!state.messages.length) return;
+  let chat = state.chats.find(c => c.id === state.chatId);
+  if (!chat) { chat={id:state.chatId || crypto.randomUUID(),title:state.messages.find(m=>m.role==="user")?.content.slice(0,42)||"New chat",messages:[]};state.chatId=chat.id;state.chats.push(chat); }
+  chat.messages=state.messages.slice(); updateHistory();
+  try { sessionStorage.setItem("ai-assistant-chats",JSON.stringify(state.chats)); } catch {}
+}
+function loadChat(id) {
+  const chat=state.chats.find(c=>c.id===id);if(!chat)return;
+  state.chatId=id;state.messages=chat.messages.slice();$("messages").replaceChildren();
+  state.messages.forEach(m=>addMessage(m.role,m.content));$("welcome").style.display="none";switchView("chat");
+}
+function newChat() {
+  if (state.messages.length) saveCurrentChat();
+  state.chatId=crypto.randomUUID();state.messages=[];$("messages").replaceChildren();$("welcome").style.display="block";$("chatInput").value="";switchView("chat");
+}
+async function sendMessage(text) {
+  const prompt=text.trim();if(!prompt||state.busy)return;
+  state.busy=true;$("sendButton").disabled=true;$("welcome").style.display="none";
+  state.messages.push({role:"user",content:prompt});addMessage("user",prompt);
+  const pending=addMessage("assistant","Thinking…");
+  try {
+    const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||"The request failed.");
+    pending.querySelector(".message-content").textContent=data.reply;
+    state.messages.push({role:"assistant",content:data.reply});saveCurrentChat();
+  } catch(error) {
+    pending.querySelector(".message-content").textContent=error.message;
+    pending.querySelector(".message-content").classList.add("message-error");
+    state.messages.pop();toast(error.message);
+  } finally {state.busy=false;$("sendButton").disabled=false;$("chatInput").focus();}
+}
+$("chatForm").addEventListener("submit",e=>{e.preventDefault();const input=$("chatInput");const text=input.value;input.value="";sendMessage(text);});
+$("chatInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chatForm").requestSubmit();}});
+document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
+document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{switchView("chat");$("chatInput").value=b.dataset.prompt;$("chatInput").focus();}));
+$("newChat").onclick=newChat;$("openSidebar").onclick=()=>$("sidebar").classList.add("open");$("closeSidebar").onclick=()=>$("sidebar").classList.remove("open");
+$("settingsButton").onclick=()=>toast("Account settings will be enabled with the authentication setup.");
+$("profileButton").onclick=()=>toast("You are browsing as a guest. Sign-in is not configured yet.");
+
+$("imageForm").addEventListener("submit",async e=>{
+  e.preventDefault();const prompt=$("imagePrompt").value.trim();if(!prompt)return toast("Describe the image first.");
+  const btn=$("generateButton");btn.disabled=true;btn.textContent="Generating…";$("imageResult").innerHTML='<div class="image-placeholder"><span>✧</span><strong>Creating your image…</strong><small>This can take a little while.</small></div>';
+  try {
+    const r=await fetch("/api/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,size:$("imageSize").value})});const data=await r.json();if(!r.ok)throw new Error(data.error||"Image generation failed.");
+    const img=document.createElement("img");img.className="generated-image";img.src=data.image;img.alt=prompt;
+    const wrap=document.createElement("div");wrap.style.cssText="width:100%;display:grid;justify-items:center;gap:12px;padding:14px";
+    const download=document.createElement("a");download.className="primary-btn";download.textContent="Download image";download.href=data.image;download.download="ai-assistant-image.png";download.style.textDecoration="none";
+    wrap.append(img,download);$("imageResult").replaceChildren(wrap);
+  } catch(error){$("imageResult").textContent=error.message;toast(error.message);}
+  finally{btn.disabled=false;btn.textContent="✦ Generate image";}
+});
+
+$("playerClose").onclick=()=>{$("miniPlayer").hidden=true;toast("Player hidden. Playback is not connected.");};
+$("playerExpand").onclick=()=>{$("miniPlayer").hidden=false;switchView("music");};
+async function checkHealth(){
+  try{const r=await fetch("/api/health");const d=await r.json();$("systemStatus").textContent=d.aiConfigured?"AI ready":"AI setup needed";}
+  catch{$("systemStatus").textContent="Server unavailable";}
+}
+try{state.chats=JSON.parse(sessionStorage.getItem("ai-assistant-chats")||"[]");}catch{state.chats=[];}
+updateHistory();checkHealth();
