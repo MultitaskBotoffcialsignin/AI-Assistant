@@ -330,7 +330,6 @@ app.post("/api/chat", async (req, res) => {
         : "Gemini could not connect. Please try again."
     });
   }
-  }
 });
 
 app.get("/api/youtube/search", async (req, res) => {
