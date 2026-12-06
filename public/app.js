@@ -60,14 +60,14 @@ function sendYouTubePlayerCommand(func, args = []) {
 }
 
 function parseMusicCommand(prompt) {
-  const text = prompt.trim().replace(/^(?:hey\\s+)?gemini[,:]?\\s*/i, "").trim();
-  const play = text.match(/^(?:please\\s+)?(?:play|listen to)\\s+(.+)$/i);
-  if (play) return { action: "play", query: play[1].replace(/^(?:the song|song|music)\\s+/i, "").trim() };
-  if (/^(?:please\\s+)?pause(?:\\s+(?:the\\s+)?music)?[.!]?$/i.test(text)) return { action: "pause" };
-  if (/^(?:please\\s+)?(?:resume|continue|unpause)(?:\\s+(?:the\\s+)?music)?[.!]?$/i.test(text)) return { action: "resume" };
-  if (/^(?:please\\s+)?(?:skip|next)(?:\\s+(?:song|track))?[.!]?$/i.test(text)) return { action: "skip" };
-  if (/^(?:please\\s+)?(?:replay|restart|play it again)(?:\\s+(?:the\\s+)?song)?[.!]?$/i.test(text)) return { action: "replay" };
-  if (/^(?:please\\s+)?(?:stop|stop playing)(?:\\s+(?:the\\s+)?music)?[.!]?$/i.test(text)) return { action: "stop" };
+  const text = prompt.trim().replace(/^(?:hey\s+)?gemini[,:]?\s*/i, "").trim();
+  const play = text.match(/^(?:please\s+)?(?:play|listen to)\s+(.+)$/i);
+  if (play) return { action: "play", query: play[1].replace(/^(?:the song|song|music)\s+/i, "").trim() };
+  if (/^(?:please\s+)?pause(?:\s+(?:the\s+)?music)?[.!]?$/i.test(text)) return { action: "pause" };
+  if (/^(?:please\s+)?(?:resume|continue|unpause)(?:\s+(?:the\s+)?music)?[.!]?$/i.test(text)) return { action: "resume" };
+  if (/^(?:please\s+)?(?:skip|next)(?:\s+(?:song|track))?[.!]?$/i.test(text)) return { action: "skip" };
+  if (/^(?:please\s+)?(?:replay|restart|play it again)(?:\s+(?:the\s+)?song)?[.!]?$/i.test(text)) return { action: "replay" };
+  if (/^(?:please\s+)?(?:stop|stop playing)(?:\s+(?:the\s+)?music)?[.!]?$/i.test(text)) return { action: "stop" };
   return null;
 }
 
