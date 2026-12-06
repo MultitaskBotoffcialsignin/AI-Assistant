@@ -88,3 +88,16 @@
 .formatted-answer li::marker{color:#9eafff}
 .formatted-answer strong{color:#fff;font-weight:700}
 .formatted-answer em{color:#d5dcf0}
+
+/* Google account sign-in */
+.auth-gate{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 20%,#20294a 0%,#0b0e18 52%,#080a10 100%)}
+.auth-gate[hidden]{display:none}
+.auth-card{width:min(430px,100%);padding:38px 30px 30px;text-align:center;background:#111724;border:1px solid #303a54;border-radius:22px;box-shadow:0 25px 90px #0009}
+.auth-brand{display:flex;justify-content:center;align-items:center;gap:10px;margin-bottom:35px;font:700 17px var(--display)}
+.auth-orb{height:58px;width:58px;margin:0 auto 19px;border-radius:19px;display:grid;place-items:center;background:linear-gradient(135deg,#7187ff,#a77aff);font-size:27px;box-shadow:0 0 50px #7187ff35}
+.auth-card h1{font:600 31px var(--display);letter-spacing:-1px;margin:12px 0 9px}
+.auth-card>p{color:#9ba6bd;font-size:12px;line-height:1.7}
+.google-signin-button{display:flex;justify-content:center;min-height:44px;margin:25px auto 18px}
+.auth-card .auth-footnote{font-size:10px;color:#75819a}
+.auth-error{min-height:18px;color:#ff9c9c!important;font-size:11px!important}
+body.auth-locked{overflow:hidden}
