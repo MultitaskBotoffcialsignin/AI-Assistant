@@ -67,3 +67,11 @@
 @keyframes activity-progress-glide{from{width:24%;transform:translateX(0)}to{width:78%;transform:translateX(20%)}}
 @keyframes activity-status-breathe{0%,100%{opacity:.75}50%{opacity:1}}
 @media(prefers-reduced-motion:reduce){.activity-panel,.activity-step,.activity-icon,.activity-progress span,.search-status{animation:none!important;transition:none!important}}
+
+
+/* Grounded web-search results */
+.search-query-note{display:block;margin-top:12px;padding:9px 11px;border:1px solid #2b3550;border-radius:9px;background:#101827;color:#9eabc6;font-size:10px;line-height:1.6}
+.grounding-sources{display:grid;gap:7px;margin-top:12px;padding:11px 12px;border:1px solid #2b3550;border-radius:10px;background:#101827}
+.grounding-sources strong{font-size:11px;color:#dce4fa}
+.grounding-sources a{color:#9eafff;font-size:11px;line-height:1.5;text-decoration:none;overflow-wrap:anywhere}
+.grounding-sources a:hover{text-decoration:underline}
