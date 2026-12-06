@@ -23,7 +23,6 @@ app.get("/api/health", (_req, res) => {
     app: "AI Assistant",
     aiConfigured: Boolean(process.env.AI_API_KEY),
     chatModel: process.env.AI_CHAT_MODEL || "gemini-3.5-flash-lite",
-    imageConfigured: Boolean(process.env.AI_API_KEY),
     integrations: {
       youtubeMusic: process.env.YOUTUBE_API_KEY ? "search_ready" : "needs_api_key",
       amazonMusic: "not_configured"
@@ -145,60 +144,6 @@ app.get("/api/youtube/search", async (req, res) => {
   }
 });
 
-app.post("/api/images", async (req, res) => {
-  const prompt = String(req.body?.prompt || "").trim().slice(0, 2000);
-  if (!prompt) return res.status(400).json({ error: "Enter a description for the image." });
-
-  const geminiKey = process.env.AI_API_KEY;
-  if (!geminiKey) {
-    return res.status(503).json({ error: "Gemini image generation is not configured. Add AI_API_KEY to the server environment." });
-  }
-
-  try {
-    const model = process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-image";
-    const upstream = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "x-goog-api-key": geminiKey,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: `Generate an image: ${prompt}` }] }],
-          generationConfig: {
-            responseModalities: ["TEXT", "IMAGE"]
-          }
-        }),
-        signal: AbortSignal.timeout(120_000)
-      }
-    );
-
-    const data = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
-      const providerMessage = data.error?.message || data.message || "Unknown provider error";
-      console.error("Gemini image provider error:", upstream.status, providerMessage);
-      return res.status(502).json({
-        error: `Gemini image generation failed (HTTP ${upstream.status}). Check Render logs and confirm this model is available to your Google AI API key.`
-      });
-    }
-
-    const parts = data.candidates?.[0]?.content?.parts || [];
-    const imagePart = parts.find(part => part.inlineData?.data || part.inline_data?.data);
-    const imageData = imagePart?.inlineData || imagePart?.inline_data;
-    if (!imageData?.data) {
-      const blockReason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason || "No image returned";
-      console.error("Gemini returned no image:", blockReason, JSON.stringify(data).slice(0, 1200));
-      return res.status(502).json({ error: "Gemini returned no image. Try making the prompt more specific or try again." });
-    }
-
-    const mimeType = imageData.mimeType || imageData.mime_type || "image/png";
-    res.json({ image: `data:${mimeType};base64,${imageData.data}` });
-  } catch (error) {
-    console.error("Gemini image request failed:", error.message);
-    res.status(504).json({ error: "Gemini image generation timed out or could not connect. Please try again." });
-  }
-});
 
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
