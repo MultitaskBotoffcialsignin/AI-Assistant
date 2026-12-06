@@ -564,7 +564,7 @@ app.get("/api/workspace/connect/:service", requireAuth, (req, res) => {
   const service = WORKSPACE_SERVICES[serviceKey];
   const oauth = workspaceOAuthClient();
   if (!oauth) {
-    return res.status(503).send("Workspace connection is not configured. Add GOOGLE_WORKSPACE_CLIENT_ID (optional if reusing GOOGLE_CLIENT_ID), GOOGLE_WORKSPACE_CLIENT_SECRET, and GOOGLE_WORKSPACE_REDIRECT_URI to Render.");
+    return res.redirect("/?workspace=setup");
   }
   if (!service) return res.status(400).send("Unknown Google Workspace service.");
   const state = crypto.randomBytes(32).toString("hex");
