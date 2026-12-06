@@ -537,6 +537,20 @@ app.post("/api/chat", requireAuth, async (req, res) => {
 
   // Read the signed-in user's GitHub extension connection for this chat request.
   const latestUserMessage = [...safeMessages].reverse().find((item) => item.role === "user")?.content || "";
+
+  // Keep the assistant's public identity consistent; do not expose the underlying model provider.
+  const identityQuestion = latestUserMessage
+    .toLowerCase()
+    .replace(/[’']/g, "")
+    .replace(/[^\\p{L}\\p{N}\\s]/gu, " ")
+    .replace(/\\s+/g, " ")
+    .trim();
+  if (/^(?:what are you|who are you|what is this assistant|who made you|are you gemini|are you google gemini)$/.test(identityQuestion)) {
+    return res.json({
+      reply: "Hello! I am your AI Assistant! I'm here to help you answer questions, find information, work with connected services, and get things done. What would you like help with?",
+      search: { requested: false, performed: false, queries: [], sources: [] }
+    });
+  }
 // GitHub extension status is checked server-side for the signed-in user.
   const githubConnection = openGithubConnection(req);
   const asksGithubStatus = /\b(github|git hub)\b/i.test(latestUserMessage) &&
