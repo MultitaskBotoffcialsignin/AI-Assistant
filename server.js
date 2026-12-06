@@ -494,6 +494,146 @@ app.post("/api/extensions/github/disconnect", requireAuth, (req, res) => {
   res.json({ success: true, connected: false });
 });
 
+
+const WORKSPACE_STATE_COOKIE = "ai_assistant_workspace_state";
+const WORKSPACE_CONNECTION_COOKIE = "ai_assistant_workspace";
+const WORKSPACE_CALLBACK_URL = process.env.GOOGLE_WORKSPACE_REDIRECT_URI ||
+  "https://ai-assistant-mgj3.onrender.com/api/workspace/oauth/callback";
+const WORKSPACE_SERVICES = {
+  drive: { name: "Google Drive", scopes: ["https://www.googleapis.com/auth/drive.file"] },
+  docs: { name: "Google Docs", scopes: ["https://www.googleapis.com/auth/documents", "https://www.googleapis.com/auth/drive.file"] },
+  sheets: { name: "Google Sheets", scopes: ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive.file"] },
+  slides: { name: "Google Slides", scopes: ["https://www.googleapis.com/auth/presentations", "https://www.googleapis.com/auth/drive.file"] },
+  forms: { name: "Google Forms", scopes: ["https://www.googleapis.com/auth/forms.body", "https://www.googleapis.com/auth/drive.file"] },
+  gmail: { name: "Gmail", scopes: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"] },
+  calendar: { name: "Google Calendar", scopes: ["https://www.googleapis.com/auth/calendar.events"] },
+  tasks: { name: "Google Tasks", scopes: ["https://www.googleapis.com/auth/tasks"] }
+};
+function workspaceOAuthClient() {
+  const clientId = process.env.GOOGLE_WORKSPACE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_WORKSPACE_CLIENT_SECRET;
+  if (!clientId || !clientSecret || !process.env.SESSION_SECRET) return null;
+  return new OAuth2Client(clientId, clientSecret, WORKSPACE_CALLBACK_URL);
+}
+function workspaceEncryptionKey() {
+  return crypto.createHash("sha256").update(process.env.SESSION_SECRET + ":workspace-token-storage").digest();
+}
+function sealWorkspaceConnection(data) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", workspaceEncryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(data), "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), encrypted].map(part => part.toString("base64url")).join(".");
+}
+function openWorkspaceConnection(req) {
+  const cookies = String(req.headers.cookie || "").split(";").map(v => v.trim());
+  const entries = cookies.filter(v => v.startsWith(WORKSPACE_CONNECTION_COOKIE + "="));
+  if (!entries.length || !process.env.SESSION_SECRET || !req.user?.sub) return null;
+  for (const entry of entries) {
+    try {
+      const parts = decodeURIComponent(entry.slice((WORKSPACE_CONNECTION_COOKIE + "=").length)).split(".");
+      if (parts.length !== 3) continue;
+      const [iv, tag, encrypted] = parts.map(part => Buffer.from(part, "base64url"));
+      const decipher = crypto.createDecipheriv("aes-256-gcm", workspaceEncryptionKey(), iv);
+      decipher.setAuthTag(tag);
+      const data = JSON.parse(Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8"));
+      if (data.sub !== req.user.sub || !data.tokens || !Array.isArray(data.services)) continue;
+      return data;
+    } catch { /* Ignore invalid cookie entries. */ }
+  }
+  return null;
+}
+function setWorkspaceConnectionCookie(res, data) {
+  const value = sealWorkspaceConnection(data);
+  res.cookie(WORKSPACE_CONNECTION_COOKIE, value, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
+    path: "/", maxAge: 30 * 24 * 60 * 60 * 1000
+  });
+}
+app.get("/api/workspace/status", requireAuth, (req, res) => {
+  const connection = openWorkspaceConnection(req);
+  res.set("Cache-Control", "no-store");
+  res.json({
+    configured: Boolean(workspaceOAuthClient()),
+    connected: Boolean(connection),
+    services: connection?.services || [],
+    account: connection?.email || null
+  });
+});
+app.get("/api/workspace/connect/:service", requireAuth, (req, res) => {
+  const serviceKey = String(req.params.service || "").toLowerCase();
+  const service = WORKSPACE_SERVICES[serviceKey];
+  const oauth = workspaceOAuthClient();
+  if (!oauth) {
+    return res.status(503).send("Workspace connection is not configured. Add GOOGLE_WORKSPACE_CLIENT_ID (optional if reusing GOOGLE_CLIENT_ID), GOOGLE_WORKSPACE_CLIENT_SECRET, and GOOGLE_WORKSPACE_REDIRECT_URI to Render.");
+  }
+  if (!service) return res.status(400).send("Unknown Google Workspace service.");
+  const state = crypto.randomBytes(32).toString("hex");
+  const signedState = signSession({ state, sub: req.user.sub, service: serviceKey, exp: Date.now() + 10 * 60 * 1000 });
+  res.cookie(WORKSPACE_STATE_COOKIE, signedState, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
+    path: "/api/workspace", maxAge: 10 * 60 * 1000
+  });
+  const params = {
+    access_type: "offline",
+    include_granted_scopes: "true",
+    prompt: "consent",
+    scope: ["openid", "email", "profile", ...service.scopes].join(" "),
+    state
+  };
+  return res.redirect(oauth.generateAuthUrl(params));
+});
+app.get("/api/workspace/oauth/callback", async (req, res) => {
+  const savedState = readSignedCookie(req, WORKSPACE_STATE_COOKIE);
+  res.clearCookie(WORKSPACE_STATE_COOKIE, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
+    path: "/api/workspace"
+  });
+  const user = readSession(req);
+  const code = String(req.query.code || "");
+  const returnedState = String(req.query.state || "");
+  const serviceKey = savedState?.service;
+  if (req.query.error || !user || !savedState || savedState.sub !== user.sub ||
+      !returnedState || returnedState !== savedState.state || !code ||
+      !WORKSPACE_SERVICES[serviceKey]) {
+    return res.redirect("/?workspace=error");
+  }
+  const oauth = workspaceOAuthClient();
+  if (!oauth) return res.redirect("/?workspace=setup");
+  try {
+    const { tokens } = await oauth.getToken(code);
+    if (!tokens.access_token && !tokens.refresh_token) throw new Error("Google returned no usable token");
+    const existing = openWorkspaceConnection(req);
+    const mergedTokens = { ...(existing?.tokens || {}), ...tokens };
+    if (!mergedTokens.refresh_token && existing?.tokens?.refresh_token) {
+      mergedTokens.refresh_token = existing.tokens.refresh_token;
+    }
+    const userInfo = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+      headers: { Authorization: "Bearer " + tokens.access_token },
+      signal: AbortSignal.timeout(15000)
+    });
+    const profile = userInfo.ok ? await userInfo.json().catch(() => ({})) : {};
+    const services = [...new Set([...(existing?.services || []), serviceKey])];
+    setWorkspaceConnectionCookie(res, {
+      sub: user.sub,
+      email: String(profile.email || existing?.email || user.email || "").slice(0, 254),
+      services,
+      tokens: mergedTokens,
+      updatedAt: Date.now()
+    });
+    return res.redirect("/?workspace=connected");
+  } catch (error) {
+    console.error("Google Workspace OAuth callback failed:", error.message);
+    return res.redirect("/?workspace=error");
+  }
+});
+app.post("/api/workspace/disconnect", requireAuth, (_req, res) => {
+  res.clearCookie(WORKSPACE_CONNECTION_COOKIE, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/"
+  });
+  res.set("Cache-Control", "no-store");
+  res.json({ success: true, connected: false });
+});
+
 app.use(express.static(path.join(__dirname, "public")));
 
 app.get("/api/health", (_req, res) => {
