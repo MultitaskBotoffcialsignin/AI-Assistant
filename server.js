@@ -1087,15 +1087,18 @@ app.post("/api/chat", requireAuth, async (req, res) => {
         return res.status(502).json({ error: "I couldn't create the Google Sheet. Reconnect Google Sheets and try again." });
       }
     }
+    const priorRandomNumberRequest = safeMessages.some(item => item.role === "user" && /\\b(?:random\\s+numbers?|numbers?\\s+random)\\b/i.test(item.content));
+    const asksForActualCells = /\\b(?:real|actual)\\s+(?:boxes|cells)\\b|\\b(?:directly\\s+into|inside)\\s+(?:the\\s+)?cells\\b/i.test(latestUserInstruction);
     const sheetWriteIntent = /\\b(?:write|put|insert|paste|add|save|update|edit|make|generate|create)\\b/i.test(latestUserInstruction) ||
-      /\\b(?:random\\s+numbers?|numbers?\\s+random)\\b/i.test(latestUserInstruction);
+      /\\b(?:random\\s+numbers?|numbers?\\s+random)\\b/i.test(latestUserInstruction) || asksForActualCells;
     if (sheetUrlMatch && sheetWriteIntent) {
       if (!workspaceConnection || !workspaceConnection.services.includes("sheets")) return res.status(403).json({ error: "Connect Google Sheets in Extensions before writing to a spreadsheet." });
       try {
         const sheet = await fetchGoogleSpreadsheet(workspaceConnection, res, sheetUrlMatch[1]);
         const tab = sheet.sheets[0]?.title || "Sheet1";
         const escapedTab = "'" + tab.replace(/'/g, "''") + "'";
-        const randomRequest = /\\b(?:random\\s+numbers?|numbers?\\s+random)\\b/i.test(latestUserInstruction);
+        const randomRequest = /\\b(?:random\\s+numbers?|numbers?\\s+random)\\b/i.test(latestUserInstruction) ||
+          (asksForActualCells && priorRandomNumberRequest);
         const cellWrite = parseDirectSheetCellWrite(latestUserInstruction);
         let range;
         let values;
