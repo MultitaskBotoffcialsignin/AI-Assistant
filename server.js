@@ -277,15 +277,15 @@ function classifyContent(text) {
   const value = String(text || "")
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[\\u200B-\\u200D\\uFEFF]/g, " ")
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .replace(/[\u200B-\u200D\uFEFF]/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .slice(0, 12000)
     .trim();
 
-  const minorTerms = /\\b(?:kid|kids|child|children|minors?|underage|teens?|teenagers?|school\\s*children)\\b/i;
-  const minorSexualTerms = /\\b(?:naked|nude|nudity|undressed|topless|underwear|lingerie|sexual(?:ized|ly)?|explicit|porn(?:ography|ographic)?|erotic|fetish|sexually\\s+explicit|sexual\\s+images?|intimate\\s+images?)\\b/i;
-  const pornTerms = /\\b(?:porn(?:ography|ographic)?|xxx|hentai|nsfw|nudes?|erotica|rule\\s*34|adult\\s+(?:video|content|site)|sex\\s+tape)\\b/i;
-  const directMinorAbuseTerms = /\\b(?:csam|child\\s+porn(?:ography|ographic)?|minor\\s+porn(?:ography|ographic)?|underage\\s+(?:nudes?|images?|sexual)|child\\s+sexual\\s+abuse\\s+material)\\b/i;
+  const minorTerms = /\b(?:kid|kids|child|children|minors?|underage|teens?|teenagers?|school\s*children)\b/i;
+  const minorSexualTerms = /\b(?:naked|nude|nudity|undressed|topless|underwear|lingerie|sexual(?:ized|ly)?|explicit|porn(?:ography|ographic)?|erotic|fetish|sexually\s+explicit|sexual\s+images?|intimate\s+images?)\b/i;
+  const pornTerms = /\b(?:porn(?:ography|ographic)?|xxx|hentai|nsfw|nudes?|erotica|rule\s*34|adult\s+(?:video|content|site)|sex\s+tape)\b/i;
+  const directMinorAbuseTerms = /\b(?:csam|child\s+porn(?:ography|ographic)?|minor\s+porn(?:ography|ographic)?|underage\s+(?:nudes?|images?|sexual)|child\s+sexual\s+abuse\s+material)\b/i;
 
   if (directMinorAbuseTerms.test(value) || (minorTerms.test(value) && minorSexualTerms.test(value))) {
     return { flagged: true, category: "sexual_content_involving_minors" };
