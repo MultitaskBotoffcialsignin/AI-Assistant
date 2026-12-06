@@ -80,8 +80,79 @@ $("imageForm").addEventListener("submit",async e=>{
   finally{btn.disabled=false;btn.textContent="✦ Generate image";}
 });
 
-$("playerClose").onclick=()=>{$("miniPlayer").hidden=true;toast("Player hidden. Playback is not connected.");};
-$("playerExpand").onclick=()=>{$("miniPlayer").hidden=false;switchView("music");};
+
+$("youtubeSearchForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const query = $("youtubeQuery").value.trim();
+  if (query.length < 2) return;
+  const button = $("youtubeSearchButton");
+  button.disabled = true;
+  button.textContent = "Searching…";
+  $("youtubeResults").textContent = "Searching YouTube…";
+  try {
+    const response = await fetch(`/api/youtube/search?q=${encodeURIComponent(query)}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "YouTube search failed.");
+    const results = $("youtubeResults");
+    results.replaceChildren();
+    if (!data.items?.length) {
+      const empty = document.createElement("p");
+      empty.className = "youtube-empty";
+      empty.textContent = "No embeddable videos were found. Try another search.";
+      results.append(empty);
+      return;
+    }
+    data.items.forEach(video => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "youtube-result";
+      const thumb = document.createElement("img");
+      thumb.src = video.thumbnail;
+      thumb.alt = "";
+      thumb.loading = "lazy";
+      const info = document.createElement("span");
+      info.className = "youtube-result-info";
+      const title = document.createElement("strong");
+      title.textContent = video.title;
+      const channel = document.createElement("small");
+      channel.textContent = video.channelTitle;
+      info.append(title, channel);
+      const play = document.createElement("span");
+      play.className = "youtube-result-play";
+      play.textContent = "▶";
+      item.append(thumb, info, play);
+      item.addEventListener("click", () => playYouTubeVideo(video));
+      results.append(item);
+    });
+  } catch (error) {
+    $("youtubeResults").textContent = error.message;
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Search YouTube";
+  }
+});
+
+function playYouTubeVideo(video) {
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(video.videoId)) {
+    toast("That YouTube video ID is not valid.");
+    return;
+  }
+  $("trackTitle").textContent = video.title;
+  $("trackSubtitle").textContent = video.channelTitle;
+  $("youtubeWatchLink").href = `https://www.youtube.com/watch?v=${video.videoId}`;
+  $("ytFrame").src = `https://www.youtube.com/embed/${video.videoId}?autoplay=1&playsinline=1&rel=0`;
+  $("miniPlayer").classList.remove("player-hidden");
+  $("playerReopen").hidden = true;
+}
+\n$("playerClose").onclick=()=>{
+  $("miniPlayer").classList.add("player-hidden");
+  $("playerReopen").hidden=false;
+};
+$("playerReopen").onclick=()=>{
+  $("miniPlayer").classList.remove("player-hidden");
+  $("playerReopen").hidden=true;
+};
 async function checkHealth(){
   try{const r=await fetch("/api/health");const d=await r.json();$("systemStatus").textContent=d.aiConfigured?"AI ready":"AI setup needed";}
   catch{$("systemStatus").textContent="Server unavailable";}
