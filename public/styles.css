@@ -26,3 +26,11 @@
 .player-reopen{position:fixed;right:20px;bottom:18px;z-index:21;padding:11px 14px;border:1px solid #424d69;border-radius:10px;background:#171d2b;color:#f4f6fc;cursor:pointer;box-shadow:0 10px 35px #0008}
 .player-reopen[hidden]{display:none}
 @media(max-width:520px){.youtube-search-form{flex-direction:column}.youtube-search-form .primary-btn{width:100%}.youtube-result img{width:94px}.youtube-watch-link{display:none}.mini-player{right:10px;bottom:10px;width:calc(100vw - 20px)}.player-reopen{right:10px;bottom:10px}}
+
+/* Shared music queue */
+.queue-panel{margin-top:18px;padding:17px;background:#121724;border:1px solid #293147;border-radius:14px}
+.queue-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.queue-heading h2{margin:0;font:600 15px var(--display);color:#f4f6fc}
+.queue-heading span{font-size:10px;color:#9eafff}
+.queue-list{display:grid;gap:7px;margin-top:12px}
+.queue-item{padding:9px 11px;border:1px solid #293147;border-radius:8px;background:#0e131e;color:#cbd3e4;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
