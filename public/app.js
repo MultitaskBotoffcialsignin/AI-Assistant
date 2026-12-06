@@ -1,5 +1,16 @@
 const $ = (id) => document.getElementById(id);
 const state = { messages: [], chats: [], activeView: "chat", busy: false };
+let activeChatController = null;
+function setSendButtonWorking(working) {
+  const button = $("sendButton");
+  if (!button) return;
+  button.classList.toggle("stop-mode", working);
+  button.setAttribute("aria-label", working ? "Stop generating" : "Send message");
+  button.title = working ? "Stop generating" : "Send message";
+  const icon = button.querySelector(".send-icon");
+  if (icon) icon.textContent = working ? "■" : "↑";
+  button.disabled = false;
+}
 const views = { chat: "chatView", images: "imagesView", music: "musicView", extensions: "extensionsView" };
 
 function toast(message) {
@@ -365,7 +376,7 @@ function appendSearchSources(content, search) {
 
 async function sendMessage(text) {
   const prompt=text.trim();if(!prompt||state.busy)return;
-  state.busy=true;$("sendButton").disabled=true;$("welcome").style.display="none";
+  state.busy=true;activeChatController=new AbortController();setSendButtonWorking(true);$("welcome").style.display="none";
   state.messages.push({role:"user",content:prompt});addMessage("user",prompt);
   // Check safety before local commands or any AI request.
   try {
@@ -373,7 +384,8 @@ async function sendMessage(text) {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: prompt })
+      body: JSON.stringify({ text: prompt }),
+      signal: activeChatController.signal
     });
     const moderationData = await moderationResponse.json().catch(() => ({}));
     if (!moderationResponse.ok) throw new Error(moderationData.error || "Safety check failed.");
@@ -383,7 +395,8 @@ async function sendMessage(text) {
       state.messages.push({ role: "assistant", content: notice });
       saveCurrentChat();
       state.busy = false;
-      $("sendButton").disabled = false;
+      activeChatController = null;
+      setSendButtonWorking(false);
       $("chatInput").focus();
       return;
     }
@@ -393,7 +406,8 @@ async function sendMessage(text) {
     addMessage("assistant", notice, true);
     toast(notice);
     state.busy = false;
-    $("sendButton").disabled = false;
+    activeChatController = null;
+    setSendButtonWorking(false);
     $("chatInput").focus();
     return;
   }
@@ -409,7 +423,7 @@ async function sendMessage(text) {
       pending.querySelector(".message-content").classList.add("message-error");
       state.messages.pop();toast(error.message);
     } finally {
-      state.busy=false;$("sendButton").disabled=false;$("chatInput").focus();
+      state.busy=false;activeChatController=null;setSendButtonWorking(false);$("chatInput").focus();
     }
     return;
   }
@@ -418,7 +432,7 @@ async function sendMessage(text) {
   const activity = (icon, title, detail) => showActivity(pending, icon, title, detail);
   try {
     if (webSearch) await activity("search", "Searching for " + prompt, "Searching the web with Tavily...");
-    const response=await fetch("/api/chat",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages,webSearch})});
+    const response=await fetch("/api/chat",{method:"POST",credentials:"same-origin",cache:"no-store",signal:activeChatController.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages,webSearch})});
     const data=await response.json();
     if(!response.ok) {
       if (data.flagged || data.code === "CONTENT_FLAGGED") {
@@ -450,6 +464,13 @@ async function sendMessage(text) {
     appendSearchSources(content, search);
     state.messages.push({role:"assistant",content:data.reply});saveCurrentChat();
   } catch(error) {
+    if (error.name === "AbortError") {
+      const content = pending.querySelector(".message-content");
+      content.textContent = "Generation stopped.";
+      content.classList.add("message-error");
+      state.messages.pop();
+      return;
+    }
     const content = pending.querySelector(".message-content");
     content.replaceChildren();
     const errorText = document.createElement("span");
@@ -462,8 +483,9 @@ async function sendMessage(text) {
     content.classList.add("message-error");
     toast(errorText.textContent);
     state.messages.pop();
-  } finally {state.busy=false; $("sendButton").disabled=false; $("chatInput").focus();}
+  } finally {state.busy=false;activeChatController=null;setSendButtonWorking(false);$("chatInput").focus();}
 }
+$("sendButton").addEventListener("click", e => { if (state.busy) { e.preventDefault(); e.stopPropagation(); activeChatController?.abort(); } });
 $("chatForm").addEventListener("submit",e=>{e.preventDefault();const input=$("chatInput");const text=input.value;input.value="";sendMessage(text);});
 $("chatInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chatForm").requestSubmit();}});
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
