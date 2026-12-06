@@ -367,6 +367,36 @@ async function sendMessage(text) {
   const prompt=text.trim();if(!prompt||state.busy)return;
   state.busy=true;$("sendButton").disabled=true;$("welcome").style.display="none";
   state.messages.push({role:"user",content:prompt});addMessage("user",prompt);
+  // Check safety before local commands or any AI request.
+  try {
+    const moderationResponse = await fetch("/api/moderation/check", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: prompt })
+    });
+    const moderationData = await moderationResponse.json().catch(() => ({}));
+    if (!moderationResponse.ok) throw new Error(moderationData.error || "Safety check failed.");
+    if (moderationData.flagged) {
+      const notice = moderationData.message || "Your text has been flagged by our systems.";
+      addMessage("assistant", notice, true);
+      state.messages.push({ role: "assistant", content: notice });
+      saveCurrentChat();
+      state.busy = false;
+      $("sendButton").disabled = false;
+      $("chatInput").focus();
+      return;
+    }
+  } catch (error) {
+    state.messages.pop();
+    const notice = "AI Assistant couldn't complete its safety check, so this message wasn't sent. Please try again.";
+    addMessage("assistant", notice, true);
+    toast(notice);
+    state.busy = false;
+    $("sendButton").disabled = false;
+    $("chatInput").focus();
+    return;
+  }
   const musicCommand = parseMusicCommand(prompt);
   if (musicCommand) {
     const pending = addMessage("assistant", "");
