@@ -421,6 +421,9 @@ async function sendMessage(text) {
     const response=await fetch("/api/chat",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages,webSearch})});
     const data=await response.json();
     if(!response.ok) {
+      if (data.flagged || data.code === "CONTENT_FLAGGED") {
+        throw new Error(data.error || "Your text has been flagged by our systems.");
+      }
       const apiName = webSearch ? "Tavily Search / Gemini API" : "Gemini API";
       throw new Error(`*API ${apiName} did not respond. Please try again soon or contact mullenjeremiah123@gmail.com.*`);
     }
