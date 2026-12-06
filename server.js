@@ -395,7 +395,7 @@ app.get("/api/extensions/github/connect", requireAuth, (req, res) => {
     client_id: process.env.GITHUB_CLIENT_ID,
     redirect_uri: GITHUB_CALLBACK_URL,
     state,
-    scope: "read:user"
+    scope: "read:user repo"
   });
   return res.redirect("https://github.com/login/oauth/authorize?" + params.toString());
 });
