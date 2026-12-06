@@ -34,3 +34,15 @@
 .queue-heading span{font-size:10px;color:#9eafff}
 .queue-list{display:grid;gap:7px;margin-top:12px}
 .queue-item{padding:9px 11px;border:1px solid #293147;border-radius:8px;background:#0e131e;color:#cbd3e4;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+
+/* Live search activity with clear status icons */
+.activity-panel{display:grid;gap:10px;min-width:min(100%,340px);padding:13px 15px;background:#111827;border:1px solid #2b3550;border-radius:12px}
+.activity-heading{font-size:10px;letter-spacing:1.1px;text-transform:uppercase;color:#929fbe;font-weight:700;margin-bottom:2px}
+.activity-step{display:flex;align-items:flex-start;gap:10px;opacity:.72}
+.activity-step.active{opacity:1}
+.activity-step.complete .activity-icon{background:#183b34;color:#72e0b4}
+.activity-icon{width:25px;height:25px;flex:0 0 25px;border-radius:8px;background:#252e48;color:#aebaff;display:grid;place-items:center;font-size:14px;font-weight:700}
+.activity-words{display:grid;gap:3px;min-width:0}
+.activity-words strong{font-size:12px;color:#eef1fb;font-weight:600}
+.activity-words small{font-size:10px;line-height:1.5;color:#8995ad;overflow-wrap:anywhere}
+.search-status{display:flex;align-items:center;gap:9px;margin:0;padding:12px;border:1px solid #2b3550;border-radius:9px;background:#0e1421;color:#b9c5e3;font-size:12px}
