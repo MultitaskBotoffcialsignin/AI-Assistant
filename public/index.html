@@ -19,7 +19,6 @@
       <div class="nav-label">WORKSPACE</div>
       <nav class="main-nav">
         <button class="nav-item active" data-view="chat"><span>◈</span> AI Chat</button>
-        <button class="nav-item" data-view="images"><span>▧</span> Image Studio <span class="nav-tag">AI</span></button>
         <button class="nav-item" data-view="music"><span>♫</span> Music</button>
         <button class="nav-item" data-view="extensions"><span>⌘</span> Extensions</button>
       </nav>
@@ -60,13 +59,6 @@
             </form>
             <p class="disclaimer">AI can make mistakes. Check important information.</p>
           </div>
-        </div>
-      </section>
-
-      <section class="view" id="imagesView">
-        <div class="tool-page"><div class="page-intro"><div class="eyebrow">GENERATIVE CREATION</div><h1>Image <span>Studio</span></h1><p>Describe your idea and turn it into an image.</p></div>
-          <form id="imageForm" class="image-form"><label for="imagePrompt">Describe your image</label><textarea id="imagePrompt" rows="3" placeholder="A cozy futuristic city at sunset, cinematic lighting..."></textarea><div class="image-controls"><label>Aspect ratio <select id="imageSize"><option value="1024x1024">Square · 1:1</option><option value="1536x1024">Landscape · 3:2</option><option value="1024x1536">Portrait · 2:3</option></select></label><button class="primary-btn" type="submit" id="generateButton">✦ Generate image</button></div></form>
-          <div id="imageResult" class="image-result"><div class="image-placeholder"><span>▧</span><strong>Your canvas is ready</strong><small>Your generated image will appear here.</small></div></div>
         </div>
       </section>
 
