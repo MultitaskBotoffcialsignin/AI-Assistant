@@ -44,7 +44,75 @@ function newChat() {
   state.chatId=crypto.randomUUID();state.messages=[];$("messages").replaceChildren();$("welcome").style.display="block";$("chatInput").value="";switchView("chat");
 }
 let youtubeQueue = [];
-let youtubeQueueIndex = -1;
+let currentVideo = null;
+let ytPlayer = null;
+let ytApiReady = false;
+
+function updateQueueDisplay() {
+  const status = $("queueStatus");
+  const list = $("queueList");
+  if (!status || !list) return;
+  status.textContent = `Up next: ${youtubeQueue.length} song${youtubeQueue.length === 1 ? "" : "s"}`;
+  list.replaceChildren();
+  if (!youtubeQueue.length) {
+    const empty = document.createElement("p");
+    empty.className = "youtube-empty";
+    empty.textContent = "Your queue is empty.";
+    list.append(empty);
+    return;
+  }
+  youtubeQueue.forEach((video, index) => {
+    const item = document.createElement("div");
+    item.className = "queue-item";
+    item.textContent = `${index + 1}. ${video.title} — ${video.channelTitle}`;
+    list.append(item);
+  });
+}
+
+function enqueueYouTubeVideo(video) {
+  if (!currentVideo) {
+    playYouTubeVideo(video);
+    return { started: true, position: 0 };
+  }
+  youtubeQueue.push(video);
+  updateQueueDisplay();
+  return { started: false, position: youtubeQueue.length };
+}
+
+function playNextQueuedVideo() {
+  const next = youtubeQueue.shift();
+  updateQueueDisplay();
+  if (next) {
+    playYouTubeVideo(next);
+    return true;
+  }
+  currentVideo = null;
+  $("trackTitle").textContent = "Queue finished";
+  $("trackSubtitle").textContent = "Search YouTube to play something";
+  return false;
+}
+
+function loadYouTubeIframeAPI() {
+  if (window.YT?.Player || document.getElementById("youtube-iframe-api")) return;
+  const script = document.createElement("script");
+  script.id = "youtube-iframe-api";
+  script.src = "https://www.youtube.com/iframe_api";
+  document.head.append(script);
+  window.onYouTubeIframeAPIReady = () => {
+    ytPlayer = new YT.Player("ytFrame", {
+      events: {
+        onReady: () => {
+          ytApiReady = true;
+          if (currentVideo) ytPlayer.loadVideoById(currentVideo.videoId);
+        },
+        onStateChange: (event) => {
+          if (event.data === YT.PlayerState.ENDED) playNextQueuedVideo();
+        }
+      }
+    });
+  };
+}
+loadYouTubeIframeAPI();
 
 async function findYouTubeVideos(query) {
   const response = await fetch(`/api/youtube/search?q=${encodeURIComponent(query)}`);
@@ -76,18 +144,17 @@ async function handleMusicCommand(command) {
     if (!command.query) throw new Error("Tell me which song to play.");
     const results = await findYouTubeVideos(command.query);
     if (!results.length) throw new Error("I couldn't find an embeddable YouTube video for that search.");
-    youtubeQueue = results;
-    youtubeQueueIndex = 0;
-    playYouTubeVideo(youtubeQueue[0]);
-    return `Playing ${youtubeQueue[0].title} by ${youtubeQueue[0].channelTitle} from YouTube.`;
+    const result = enqueueYouTubeVideo(results[0]);
+    return result.started
+      ? `Playing ${results[0].title} by ${results[0].channelTitle} from YouTube.`
+      : `Added ${results[0].title} to the queue at position ${result.position}.`;
   }
   if (command.action === "pause") { sendYouTubePlayerCommand("pauseVideo"); return "Paused the YouTube video."; }
   if (command.action === "resume") { sendYouTubePlayerCommand("playVideo"); return "Resumed the YouTube video."; }
   if (command.action === "skip") {
-    if (!youtubeQueue.length) throw new Error("Play a song first, then I can skip to the next search result.");
-    youtubeQueueIndex = (youtubeQueueIndex + 1) % youtubeQueue.length;
-    playYouTubeVideo(youtubeQueue[youtubeQueueIndex]);
-    return `Skipped to ${youtubeQueue[youtubeQueueIndex].title}.`;
+    if (!currentVideo) throw new Error("There isn't a song playing right now.");
+    if (!playNextQueuedVideo()) return "Skipped the current song. The queue is now empty."; 
+    return `Skipped to ${currentVideo.title}.`;
   }
   if (command.action === "replay") {
     sendYouTubePlayerCommand("seekTo", [0, true]);
@@ -95,10 +162,14 @@ async function handleMusicCommand(command) {
     return "Restarted the current YouTube video.";
   }
   if (command.action === "stop") {
-    sendYouTubePlayerCommand("stopVideo");
+    youtubeQueue = [];
+    updateQueueDisplay();
+    currentVideo = null;
+    if (ytPlayer && ytApiReady) ytPlayer.stopVideo();
+    else sendYouTubePlayerCommand("stopVideo");
     $("trackTitle").textContent = "Playback stopped";
-    $("trackSubtitle").textContent = "Search YouTube to play something";
-    return "Stopped YouTube playback.";
+    $("trackSubtitle").textContent = "Queue cleared";
+    return "Stopped playback and cleared the queue.";
   }
   return "I couldn't understand that music command.";
 }
@@ -184,7 +255,10 @@ $("youtubeSearchForm").addEventListener("submit", async (e) => {
       play.className = "youtube-result-play";
       play.textContent = "▶";
       item.append(thumb, info, play);
-      item.addEventListener("click", () => playYouTubeVideo(video));
+      item.addEventListener("click", () => {
+        const result = enqueueYouTubeVideo(video);
+        toast(result.started ? `Now playing: ${video.title}` : `Added to queue (#${result.position}): ${video.title}`);
+      });
       results.append(item);
     });
   } catch (error) {
@@ -201,12 +275,18 @@ function playYouTubeVideo(video) {
     toast("That YouTube video ID is not valid.");
     return;
   }
+  currentVideo = video;
   $("trackTitle").textContent = video.title;
   $("trackSubtitle").textContent = video.channelTitle;
   $("youtubeWatchLink").href = `https://www.youtube.com/watch?v=${video.videoId}`;
-  $("ytFrame").src = `https://www.youtube.com/embed/${video.videoId}?autoplay=1&playsinline=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+  if (ytPlayer && ytApiReady) {
+    ytPlayer.loadVideoById(video.videoId);
+  } else {
+    $("ytFrame").src = `https://www.youtube.com/embed/${video.videoId}?autoplay=1&playsinline=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+  }
   $("miniPlayer").classList.remove("player-hidden");
   $("playerReopen").hidden = true;
+  updateQueueDisplay();
 }
 $("playerClose").onclick=()=>{
   $("miniPlayer").classList.add("player-hidden");
