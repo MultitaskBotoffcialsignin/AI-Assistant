@@ -275,7 +275,7 @@ function appendSearchSources(content, search) {
   if (queries.length) {
     const note = document.createElement("small");
     note.className = "search-query-note";
-    note.textContent = "Google Search suggestions: " + queries.join(" • ");
+    note.textContent = "Web search: " + queries.join(" • ");
     content.append(note);
   }
   if (sources.length) {
@@ -324,11 +324,11 @@ async function sendMessage(text) {
   const pending=addMessage("assistant", webSearch ? "" : "Thinking…");
   const activity = (icon, title, detail) => showActivity(pending, icon, title, detail);
   try {
-    if (webSearch) await activity("search", "Searching for " + prompt, "Sending your request to Gemini with Google Search...");
+    if (webSearch) await activity("search", "Searching for " + prompt, "Searching the web with Tavily...");
     const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages,webSearch})});
     const data=await response.json();
     if(!response.ok) {
-      const apiName = webSearch ? "Gemini / Google Search API" : "Gemini API";
+      const apiName = webSearch ? "Tavily Search / Gemini API" : "Gemini API";
       throw new Error(`*API ${apiName} did not respond. Please try again soon or contact mullenjeremiah123@gmail.com.*`);
     }
     const content = pending.querySelector(".message-content");
@@ -356,9 +356,9 @@ async function sendMessage(text) {
     const content = pending.querySelector(".message-content");
     content.replaceChildren();
     const errorText = document.createElement("span");
-    const apiFailure = error instanceof TypeError || /failed to fetch|network|timed out|timeout/i.test(error.message);
+    const apiFailure = error instanceof TypeError || /failed to fetch|network|timed out|timeout|Tavily Search API did not respond|Tavily Search or Gemini did not respond/i.test(error.message);
     errorText.textContent = apiFailure
-      ? `API ${webSearch ? "Gemini / Google Search" : "Gemini"} did not respond. Please try again soon or contact mullenjeremiah123@gmail.com.`
+      ? `API ${webSearch ? "Tavily Search / Gemini" : "Gemini"} did not respond. Please try again soon or contact mullenjeremiah123@gmail.com.`
       : error.message;
     if (apiFailure) errorText.style.fontStyle = "italic";
     content.append(errorText);
