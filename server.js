@@ -250,20 +250,26 @@ function sealGithubConnection(data) {
   return [iv, cipher.getAuthTag(), encrypted].map(part => part.toString("base64url")).join(".");
 }
 function openGithubConnection(req) {
+  // Browsers can send duplicate cookies when an older version used a narrower path.
+  // Try each matching cookie so a stale legacy cookie cannot hide the current one.
   const cookies = String(req.headers.cookie || "").split(";").map(v => v.trim());
-  const entry = cookies.find(v => v.startsWith("ai_assistant_github="));
-  if (!entry || !process.env.SESSION_SECRET) return null;
-  try {
-    const parts = decodeURIComponent(entry.slice("ai_assistant_github=".length)).split(".");
-    if (parts.length !== 3) return null;
-    const [iv, tag, encrypted] = parts.map(part => Buffer.from(part, "base64url"));
-    const decipher = crypto.createDecipheriv("aes-256-gcm", githubEncryptionKey(), iv);
-    decipher.setAuthTag(tag);
-    const raw = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
-    const data = JSON.parse(raw);
-    if (data.sub !== req.user.sub || (data.expiresAt && data.expiresAt <= Date.now())) return null;
-    return data;
-  } catch { return null; }
+  const entries = cookies.filter(v => v.startsWith(GITHUB_CONNECTION_COOKIE + "="));
+  if (!entries.length || !process.env.SESSION_SECRET || !req.user?.sub) return null;
+  for (const entry of entries) {
+    try {
+      const parts = decodeURIComponent(entry.slice((GITHUB_CONNECTION_COOKIE + "=").length)).split(".");
+      if (parts.length !== 3) continue;
+      const [iv, tag, encrypted] = parts.map(part => Buffer.from(part, "base64url"));
+      const decipher = crypto.createDecipheriv("aes-256-gcm", githubEncryptionKey(), iv);
+      decipher.setAuthTag(tag);
+      const raw = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
+      const data = JSON.parse(raw);
+      if (data.sub !== req.user.sub || (data.expiresAt && data.expiresAt <= Date.now())) continue;
+      if (!data.login || !data.token) continue;
+      return data;
+    } catch { /* Ignore invalid or stale duplicate cookies and try the next one. */ }
+  }
+  return null;
 }
 
 function classifyContent(text) {
@@ -449,11 +455,14 @@ app.get("/api/extensions/github/callback", async (req, res) => {
 });
 
 app.post("/api/extensions/github/disconnect", requireAuth, (req, res) => {
-  res.clearCookie(GITHUB_CONNECTION_COOKIE, {
-    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
-    path: "/"
-  });
-  res.json({ success: true });
+  const cookieOptions = {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax"
+  };
+  // Clear both the current root cookie and any legacy path-scoped cookie.
+  res.clearCookie(GITHUB_CONNECTION_COOKIE, { ...cookieOptions, path: "/" });
+  res.clearCookie(GITHUB_CONNECTION_COOKIE, { ...cookieOptions, path: "/api/extensions/github" });
+  res.set("Cache-Control", "no-store");
+  res.json({ success: true, connected: false });
 });
 
 app.use(express.static(path.join(__dirname, "public")));
