@@ -582,6 +582,85 @@ async function fetchWorkspaceDriveFiles(connection, res) {
   return Array.isArray(data.files) ? data.files : [];
 }
 
+async function googleApiRequest(connection, res, url, options = {}) {
+  const token = await getWorkspaceAccessToken(connection, res);
+  const response = await fetch(url, { ...options, headers: { Authorization: "Bearer " + token, ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) }, signal: options.signal || AbortSignal.timeout(20000) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error?.message || "Google Workspace request failed."); error.status = response.status; throw error; }
+  return data;
+}
+async function getGoogleForm(connection, res, formId) {
+  const data = await googleApiRequest(connection, res, "https://forms.googleapis.com/v1/forms/" + encodeURIComponent(formId));
+  const items = (data.items || []).map((item, index) => ({
+    index: index + 1, title: item.title || "", description: item.description || "",
+    questions: (item.questionItem?.question?.textQuestion ? [{ type: "text", required: item.questionItem.question.required }] :
+      item.questionItem?.question?.choiceQuestion ? [{ type: item.questionItem.question.choiceQuestion.type, options: item.questionItem.question.choiceQuestion.options?.map(x => x.value) || [], required: item.questionItem.question.required }] :
+      item.questionItem?.question?.scaleQuestion ? [{ type: "scale", low: item.questionItem.question.scaleQuestion.low, high: item.questionItem.question.scaleQuestion.high }] : [])
+  }));
+  return { formId: data.formId, title: data.info?.title || "Untitled form", description: data.info?.documentTitle || "", responderUri: data.responderUri || "", items };
+}
+async function createGoogleForm(connection, res, title, questions) {
+  const form = await googleApiRequest(connection, res, "https://forms.googleapis.com/v1/forms", { method: "POST", body: JSON.stringify({ info: { title: String(title || "Untitled form").slice(0, 150) } }) });
+  const items = (Array.isArray(questions) ? questions : []).slice(0, 30);
+  if (items.length) {
+    const requests = items.map((item, index) => {
+      const questionTitle = String(item.title || item.question || ("Question " + (index + 1))).slice(0, 500);
+      const type = String(item.type || "text").toLowerCase();
+      let question;
+      if (["multiple_choice", "radio", "dropdown"].includes(type)) {
+        const options = (Array.isArray(item.options) ? item.options : []).map(x => ({ value: String(x).slice(0, 200) })).slice(0, 20);
+        if (options.length < 2) throw new Error("Choice questions need at least two options.");
+        question = { choiceQuestion: { type: type === "dropdown" ? "DROP_DOWN" : "RADIO", options, shuffle: false } };
+      } else if (type === "checkbox" || type === "checkboxes") {
+        const options = (Array.isArray(item.options) ? item.options : []).map(x => ({ value: String(x).slice(0, 200) })).slice(0, 20);
+        if (options.length < 2) throw new Error("Checkbox questions need at least two options.");
+        question = { choiceQuestion: { type: "CHECKBOX", options, shuffle: false } };
+      } else {
+        question = { textQuestion: { paragraph: type === "paragraph" || type === "long_text" } };
+      }
+      question.required = Boolean(item.required);
+      return { createItem: { item: { title: questionTitle, questionItem: { question } }, location: { index } } };
+    });
+    await googleApiRequest(connection, res, "https://forms.googleapis.com/v1/forms/" + encodeURIComponent(form.formId) + ":batchUpdate", { method: "POST", body: JSON.stringify({ requests }) });
+  }
+  return { formId: form.formId, title: form.info?.title || title, responderUri: form.responderUri || "", editUrl: "https://docs.google.com/forms/d/" + encodeURIComponent(form.formId) + "/edit" };
+}
+async function listGoogleCalendarEvents(connection, res, timeMin, maxResults = 20) {
+  const params = new URLSearchParams({ timeMin: timeMin || new Date().toISOString(), maxResults: String(Math.max(1, Math.min(50, Number(maxResults) || 20))), orderBy: "startTime", singleEvents: "true" });
+  const data = await googleApiRequest(connection, res, "https://www.googleapis.com/calendar/v3/calendars/primary/events?" + params.toString());
+  return (data.items || []).map(event => ({ id: event.id, summary: event.summary || "(No title)", description: String(event.description || "").slice(0, 2000), start: event.start?.dateTime || event.start?.date || "", end: event.end?.dateTime || event.end?.date || "", location: event.location || "", htmlLink: event.htmlLink || "" }));
+}
+async function createGoogleCalendarEvent(connection, res, event) {
+  const summary = String(event.summary || event.title || "").trim().slice(0, 200);
+  const start = String(event.start || "").trim(), end = String(event.end || "").trim();
+  if (!summary || !start || !end || !Number.isFinite(Date.parse(start)) || !Number.isFinite(Date.parse(end)) || Date.parse(end) <= Date.parse(start)) throw new Error("Provide an event title and valid start/end date-times; the end must be after the start.");
+  const body = { summary, description: String(event.description || "").slice(0, 8000), start: { dateTime: start, ...(event.timeZone ? { timeZone: String(event.timeZone).slice(0, 100) } : {}) }, end: { dateTime: end, ...(event.timeZone ? { timeZone: String(event.timeZone).slice(0, 100) } : {}) } };
+  if (event.location) body.location = String(event.location).slice(0, 500);
+  const data = await googleApiRequest(connection, res, "https://www.googleapis.com/calendar/v3/calendars/primary/events", { method: "POST", body: JSON.stringify(body) });
+  return { id: data.id, summary: data.summary, start: data.start?.dateTime || data.start?.date, end: data.end?.dateTime || data.end?.date, htmlLink: data.htmlLink || "" };
+}
+async function listGoogleTaskLists(connection, res) {
+  const data = await googleApiRequest(connection, res, "https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=100");
+  return (data.items || []).map(item => ({ id: item.id, title: item.title, updated: item.updated || "" }));
+}
+async function listGoogleTasks(connection, res, taskListId) {
+  const lists = await listGoogleTaskLists(connection, res);
+  const list = lists.find(item => item.id === taskListId) || lists[0];
+  if (!list) return { lists, taskList: null, tasks: [] };
+  const params = new URLSearchParams({ maxResults: "100", showCompleted: "true", showHidden: "false" });
+  const data = await googleApiRequest(connection, res, "https://tasks.googleapis.com/tasks/v1/lists/" + encodeURIComponent(list.id) + "/tasks?" + params.toString());
+  return { lists, taskList: list, tasks: (data.items || []).map(task => ({ id: task.id, title: task.title || "(Untitled task)", notes: task.notes || "", due: task.due || "", status: task.status || "needsAction", completed: task.completed || "" })) };
+}
+async function createGoogleTask(connection, res, title, notes, due, taskListId) {
+  const lists = await listGoogleTaskLists(connection, res);
+  const list = lists.find(item => item.id === taskListId) || lists[0];
+  if (!list) throw new Error("No Google Tasks list is available.");
+  const body = { title: String(title || "").trim().slice(0, 1024), ...(notes ? { notes: String(notes).slice(0, 8000) } : {}), ...(due ? { due: new Date(due).toISOString() } : {}) };
+  if (!body.title) throw new Error("A task title is required.");
+  const data = await googleApiRequest(connection, res, "https://tasks.googleapis.com/tasks/v1/lists/" + encodeURIComponent(list.id) + "/tasks", { method: "POST", body: JSON.stringify(body) });
+  return { id: data.id, title: data.title, notes: data.notes || "", due: data.due || "", taskList: list.title };
+}
+
 function decodeGmailPartData(data) {
   if (!data) return "";
   const normalized = String(data).replace(/-/g, "+").replace(/_/g, "/");
@@ -864,6 +943,45 @@ function setWorkspaceConnectionCookie(res, data) {
     path: "/", maxAge: 30 * 24 * 60 * 60 * 1000
   });
 }
+app.get("/api/workspace/forms/:formId", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req); res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("forms")) return res.status(403).json({ error: "Connect Google Forms in Extensions first.", code: "FORMS_NOT_CONNECTED" });
+  const id = String(req.params.formId || "").trim();
+  if (!/^[a-zA-Z0-9_-]{10,200}$/.test(id)) return res.status(400).json({ error: "That Google Form ID is not valid." });
+  try { return res.json(await getGoogleForm(connection, res, id)); }
+  catch (error) { console.error("Google Forms read failed:", error.status || "", error.message); return res.status(502).json({ error: "Could not read that Google Form. Check access and reconnect Google Forms." }); }
+});
+app.post("/api/workspace/forms/create", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req); res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("forms")) return res.status(403).json({ error: "Connect Google Forms in Extensions first.", code: "FORMS_NOT_CONNECTED" });
+  try { return res.json({ success: true, ...await createGoogleForm(connection, res, req.body?.title, req.body?.questions) }); }
+  catch (error) { console.error("Google Forms create failed:", error.status || "", error.message); return res.status(502).json({ error: "Google Forms could not confirm the form creation. Check the question options and reconnect Forms." }); }
+});
+app.get("/api/workspace/calendar/events", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req); res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("calendar")) return res.status(403).json({ error: "Connect Google Calendar in Extensions first.", code: "CALENDAR_NOT_CONNECTED" });
+  try { return res.json({ events: await listGoogleCalendarEvents(connection, res, req.query.timeMin, req.query.maxResults) }); }
+  catch (error) { console.error("Google Calendar read failed:", error.status || "", error.message); return res.status(502).json({ error: "Could not read Google Calendar. Reconnect Calendar and try again." }); }
+});
+app.post("/api/workspace/calendar/events", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req); res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("calendar")) return res.status(403).json({ error: "Connect Google Calendar in Extensions first.", code: "CALENDAR_NOT_CONNECTED" });
+  try { return res.json({ success: true, event: await createGoogleCalendarEvent(connection, res, req.body || {}) }); }
+  catch (error) { console.error("Google Calendar create failed:", error.status || "", error.message); return res.status(400).json({ error: "Google Calendar did not confirm the event. Check the title and start/end date-times." }); }
+});
+app.get("/api/workspace/tasks", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req); res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("tasks")) return res.status(403).json({ error: "Connect Google Tasks in Extensions first.", code: "TASKS_NOT_CONNECTED" });
+  try { return res.json(await listGoogleTasks(connection, res, req.query.taskListId)); }
+  catch (error) { console.error("Google Tasks read failed:", error.status || "", error.message); return res.status(502).json({ error: "Could not read Google Tasks. Reconnect Tasks and try again." }); }
+});
+app.post("/api/workspace/tasks", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req); res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("tasks")) return res.status(403).json({ error: "Connect Google Tasks in Extensions first.", code: "TASKS_NOT_CONNECTED" });
+  try { return res.json({ success: true, task: await createGoogleTask(connection, res, req.body?.title, req.body?.notes, req.body?.due, req.body?.taskListId) }); }
+  catch (error) { console.error("Google Tasks create failed:", error.status || "", error.message); return res.status(400).json({ error: "Google Tasks did not confirm the new task. Check the title and due date." }); }
+});
+
 app.get("/api/workspace/gmail/messages", requireAuth, async (req, res) => {
   const connection = openWorkspaceConnection(req); res.set("Cache-Control", "no-store");
   if (!connection || !connection.services.includes("gmail")) return res.status(403).json({ error: "Connect Gmail in Extensions first.", code: "GMAIL_NOT_CONNECTED" });
