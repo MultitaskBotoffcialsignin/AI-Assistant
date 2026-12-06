@@ -1358,7 +1358,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       }
     }
     const formsUrlMatch = [...safeMessages].reverse().filter(item => item.role === "user")
-      .map(item => item.content.match(new RegExp("https?://docs\\\\.google\\\\.com/forms/d/([a-zA-Z0-9_-]+)", "i"))).find(Boolean);
+      .map(item => item.content.match(new RegExp("https?://docs\\.google\\.com/forms/d/([a-zA-Z0-9_-]+)", "i"))).find(Boolean);
     const asksForForms = /\b(?:google\s+forms?|forms?|questionnaire|survey)\b/i.test(latestUserMessage) &&
       /\b(?:show|read|open|view|summari[sz]e|list|what|which|questions?)\b/i.test(latestUserMessage);
     const asksToCreateForm = !formsUrlMatch && /\b(?:create|make|build|start)\b/i.test(latestUserInstruction) &&
