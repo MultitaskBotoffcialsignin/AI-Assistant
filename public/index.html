@@ -12,6 +12,18 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
+  <div class="auth-gate" id="authGate" hidden>
+    <div class="auth-card">
+      <div class="auth-brand"><span class="brand-mark">✦</span><span>AI Assistant</span></div>
+      <div class="auth-orb">✦</div>
+      <div class="eyebrow">YOUR PERSONAL WORKSPACE</div>
+      <h1>Welcome back</h1>
+      <p>Sign in with your Google account to access your AI Assistant workspace.</p>
+      <div id="googleSignInButton" class="google-signin-button"></div>
+      <p class="auth-footnote">Your Google password is never shared with this website.</p>
+      <p class="auth-error" id="authError" role="alert"></p>
+    </div>
+  </div>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand"><div class="brand-mark">✦</div><span>AI Assistant</span><button class="icon-btn mobile-close" id="closeSidebar" aria-label="Close menu">×</button></div>
@@ -93,6 +105,7 @@
   </div>
   <button id="playerReopen" class="player-reopen" type="button" hidden>☰ Show player</button>
   <div class="toast" id="toast" role="status"></div>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>
