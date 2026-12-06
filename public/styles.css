@@ -117,3 +117,5 @@ body.auth-locked{overflow:hidden}
 .github-extension-icon{color:#d5d9e8;background:#242b3b}
 .integration-state.connected{color:#69d9a7}
 .extension-main .secondary-btn{margin-top:8px}
+
+.send-btn.stop-mode{background:#252b3b;border:1px solid #59647d;color:#fff;opacity:1}.send-btn.stop-mode:hover{background:#343d52}.send-btn .send-icon{display:inline-block;line-height:1;font-size:17px}.send-btn.stop-mode .send-icon{font-size:13px}
