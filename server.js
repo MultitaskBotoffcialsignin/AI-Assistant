@@ -500,7 +500,7 @@ const WORKSPACE_CONNECTION_COOKIE = "ai_assistant_workspace";
 const WORKSPACE_CALLBACK_URL = process.env.GOOGLE_WORKSPACE_REDIRECT_URI ||
   "https://ai-assistant-mgj3.onrender.com/api/workspace/oauth/callback";
 const WORKSPACE_SERVICES = {
-  drive: { name: "Google Drive", scopes: ["https://www.googleapis.com/auth/drive.file"] },
+  drive: { name: "Google Drive", scopes: ["https://www.googleapis.com/auth/drive.metadata.readonly"] },
   docs: { name: "Google Docs", scopes: ["https://www.googleapis.com/auth/documents", "https://www.googleapis.com/auth/drive.file"] },
   sheets: { name: "Google Sheets", scopes: ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive.file"] },
   slides: { name: "Google Slides", scopes: ["https://www.googleapis.com/auth/presentations", "https://www.googleapis.com/auth/drive.file"] },
