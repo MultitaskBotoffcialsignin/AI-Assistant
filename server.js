@@ -466,8 +466,8 @@ app.post("/api/chat", requireAuth, async (req, res) => {
   if (asksGithubStatus) {
     const reply = githubConnection
       ? (/\b(which|what)\b.*\b(account|user|username)\b/i.test(latestUserMessage)
-          ? \`Your GitHub account is connected as @\${githubConnection.login}.\`
-          : \`Yes, GitHub is connected as @\${githubConnection.login}.\`)
+          ? `Your GitHub account is connected as @${githubConnection.login}.`
+          : `Yes, GitHub is connected as @${githubConnection.login}.`)
       : "No, GitHub is not connected to your AI Assistant account yet. Open Extensions and choose Connect GitHub.";
     return res.json({
       reply,
@@ -523,7 +523,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       `[Source ${index + 1}] ${item.title || "Untitled"}\nURL: ${item.url || ""}\nPublished: ${item.published_date || "Not provided"}\nInformation: ${String(item.content || "").slice(0, 3500)}`
     ).join("\n\n");
     const extensionContext = githubConnection
-      ? \`GitHub extension connection status: CONNECTED. Connected GitHub username: @\${githubConnection.login}. Only claim GitHub is connected to this signed-in user based on this server-provided status. Do not claim repository access or other GitHub capabilities unless separately implemented.\`
+      ? `GitHub extension connection status: CONNECTED. Connected GitHub username: @${githubConnection.login}. Only claim GitHub is connected to this signed-in user based on this server-provided status. Do not claim repository access or other GitHub capabilities unless separately implemented.`
       : "GitHub extension connection status: NOT CONNECTED. Do not claim the user's GitHub account is connected.";
     const systemText = (webSearchRequested
       ? "You are AI Assistant, a helpful, clear, and safe AI assistant. The user asked for a web search. Answer using the supplied live web search results only for current factual claims. Synthesize the sources in your own words, mention uncertainty or conflicting information, and never invent facts or sources. If the results do not answer the question, say so. The source URLs will be displayed separately by the website.\n\nLIVE WEB SEARCH RESULTS:\n" + sourceContext
