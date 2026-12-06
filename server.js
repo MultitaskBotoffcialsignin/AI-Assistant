@@ -411,7 +411,7 @@ app.get("/api/extensions/github/callback", async (req, res) => {
     });
     res.cookie(GITHUB_CONNECTION_COOKIE, connection, {
       httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
-      path: "/api/extensions/github", maxAge: 30 * 24 * 60 * 60 * 1000
+      path: "/", maxAge: 30 * 24 * 60 * 60 * 1000
     });
     return res.redirect("/?github=connected");
   } catch (error) {
@@ -423,7 +423,7 @@ app.get("/api/extensions/github/callback", async (req, res) => {
 app.post("/api/extensions/github/disconnect", requireAuth, (req, res) => {
   res.clearCookie(GITHUB_CONNECTION_COOKIE, {
     httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
-    path: "/api/extensions/github"
+    path: "/"
   });
   res.json({ success: true });
 });
