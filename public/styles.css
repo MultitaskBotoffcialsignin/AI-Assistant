@@ -46,3 +46,24 @@
 .activity-words strong{font-size:12px;color:#eef1fb;font-weight:600}
 .activity-words small{font-size:10px;line-height:1.5;color:#8995ad;overflow-wrap:anywhere}
 .search-status{display:flex;align-items:center;gap:9px;margin:0;padding:12px;border:1px solid #2b3550;border-radius:9px;background:#0e1421;color:#b9c5e3;font-size:12px}
+
+
+/* Slower, smoother live activity animation */
+.activity-panel{animation:activity-enter .55s ease both;gap:12px}
+.activity-step{animation:activity-step-enter .7s cubic-bezier(.2,.75,.25,1) both;transition:opacity .65s ease,transform .65s ease}
+.activity-step.active{transform:translateX(2px)}
+.activity-step.complete{opacity:.82;transform:translateX(0)}
+.activity-icon{transition:background .6s ease,color .6s ease,transform .6s ease}
+.activity-icon.icon-working{animation:activity-pulse 2.2s ease-in-out infinite}
+.activity-step.complete .activity-icon{animation:activity-check-in .65s ease both}
+.activity-progress{height:3px;border-radius:99px;background:#252e43;overflow:hidden;margin:1px 0 2px}
+.activity-progress span{display:block;width:0;height:100%;border-radius:99px;background:linear-gradient(90deg,#7187ff,#a77aff);transition:width 1.4s cubic-bezier(.2,.7,.2,1)}
+.activity-progress.is-running span{width:68%;animation:activity-progress-glide 3.8s ease-in-out infinite alternate}
+.search-status{animation:activity-status-breathe 2.4s ease-in-out infinite}
+@keyframes activity-enter{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+@keyframes activity-step-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes activity-pulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 #7187ff00}50%{transform:scale(1.08);box-shadow:0 0 0 5px #7187ff18}}
+@keyframes activity-check-in{0%{transform:scale(.8)}65%{transform:scale(1.16)}100%{transform:scale(1)}}
+@keyframes activity-progress-glide{from{width:24%;transform:translateX(0)}to{width:78%;transform:translateX(20%)}}
+@keyframes activity-status-breathe{0%,100%{opacity:.75}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.activity-panel,.activity-step,.activity-icon,.activity-progress span,.search-status{animation:none!important;transition:none!important}}
