@@ -485,7 +485,8 @@ async function addSelectedAttachments(files) {
       toast("Attachments must be 10 MB or smaller each and 18 MB combined."); continue;
     }
     const extension = file.name.split(".").pop().toLowerCase();
-    const mimeType = file.type || attachmentMimeByExtension[extension] || "";
+    const supportedMimeTypes = Object.values(attachmentMimeByExtension);
+    const mimeType = supportedMimeTypes.includes(file.type) ? file.type : attachmentMimeByExtension[extension] || "";
     if (!Object.values(attachmentMimeByExtension).includes(mimeType)) {
       toast("That file type isn't supported. Try an image, video, audio file, PDF, TXT, CSV, Markdown, or JSON."); continue;
     }
