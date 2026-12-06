@@ -401,18 +401,18 @@ function closeWorkspaceConnectionRequest() {
   pendingWorkspaceConnection = null;
 }
 function findWorkspaceConnectRequest(prompt) {
-  if (!/\\bconnect\\s+to\\b/i.test(prompt)) return null;
+  if (!/\bconnect\s+to\b/i.test(prompt)) return null;
   const text = prompt.toLowerCase();
   for (const [key, service] of Object.entries(WORKSPACE_SERVICES)) {
     const aliases = {
-      drive: /\\b(?:google\\s+)?drive\\b/,
-      docs: /\\b(?:google\\s+)?docs?(?:ument)?s?\\b/,
-      sheets: /\\b(?:google\\s+)?sheets?\\b/,
-      slides: /\\b(?:google\\s+)?slides?\\b/,
-      forms: /\\b(?:google\\s+)?forms?\\b/,
-      gmail: /\\b(?:google\\s+)?gmail\\b|\\bemail\\b/,
-      calendar: /\\b(?:google\\s+)?calendar\\b/,
-      tasks: /\\b(?:google\\s+)?tasks?\\b/
+      drive: /\b(?:google\s+)?drive\b/,
+      docs: /\b(?:google\s+)?docs?(?:ument)?s?\b/,
+      sheets: /\b(?:google\s+)?sheets?\b/,
+      slides: /\b(?:google\s+)?slides?\b/,
+      forms: /\b(?:google\s+)?forms?\b/,
+      gmail: /\b(?:google\s+)?gmail\b|\bemail\b/,
+      calendar: /\b(?:google\s+)?calendar\b/,
+      tasks: /\b(?:google\s+)?tasks?\b/
     };
     if (aliases[key].test(text)) return service;
   }
