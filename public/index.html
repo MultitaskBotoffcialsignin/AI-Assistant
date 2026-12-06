@@ -67,8 +67,8 @@
           <div class="messages" id="messages" aria-live="polite"></div>
           <div class="composer-area">
             <form class="composer" id="chatForm">
-              <textarea id="chatInput" rows="1" placeholder="Message AI Assistant..." aria-label="Message AI Assistant"></textarea>
-              <div class="composer-bottom"><div class="composer-tools"><span class="secure-note">⌑ Your messages stay in this browser session</span></div><button class="send-btn" id="sendButton" type="submit" aria-label="Send message" title="Send message"><span class="send-icon">↑</span></button></div>
+              <div class="attachment-menu-wrap"><button class="attachment-plus" id="attachmentPlus" type="button" aria-label="Add attachment" title="Add photos, videos, audio, or files">＋</button><div class="attachment-menu" id="attachmentMenu" hidden><button type="button" data-attachment-kind="image"><span>▧</span> Photos</button><button type="button" data-attachment-kind="video"><span>▣</span> Videos</button><button type="button" data-attachment-kind="audio"><span>♫</span> Audio and music</button><button type="button" data-attachment-kind="file"><span>▤</span> Documents and files</button></div></div><input id="attachmentInput" type="file" hidden multiple><textarea id="chatInput" rows="1" placeholder="Message AI Assistant..." aria-label="Message AI Assistant"></textarea>
+              <div class="composer-bottom"><div class="composer-tools"><div id="pendingAttachments" class="pending-attachments" aria-live="polite"></div><span class="secure-note">⌑ Your messages stay in this browser session</span></div><button class="send-btn" id="sendButton" type="submit" aria-label="Send message" title="Send message"><span class="send-icon">↑</span></button></div>
             </form>
             <p class="disclaimer">AI can make mistakes. Check important information.</p>
           </div>
