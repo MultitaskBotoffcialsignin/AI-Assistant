@@ -881,7 +881,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       /\b(?:files|documents|items|contents)\b/i.test(latestUserMessage);
     const workspaceConnection = openWorkspaceConnection(req);
     let documentContext = "";
-    const docUrlMatch = latestUserMessage.match(/https?:\/\/docs\.google\.com\/document\/d\/([a-zA-Z0-9_-]+)/i);
+    const docUrlMatch = latestUserMessage.match(new RegExp("https?://docs\\.google\\.com/document/d/([a-zA-Z0-9_-]+)", "i"));
     if (docUrlMatch) {
       if (!workspaceConnection || !workspaceConnection.services.includes("docs")) {
         documentContext = "The user shared a Google Docs link, but Google Docs is not connected. Ask them to connect Google Docs in Extensions.";
