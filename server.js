@@ -266,6 +266,24 @@ function openGithubConnection(req) {
   } catch { return null; }
 }
 
+function classifyContent(text) {
+  const value = String(text || "").slice(0, 12000);
+  const minorTerms = /\\b(?:kid|kids|child|children|minors?|underage)\\b/i;
+  const explicitTerms = /\\b(?:naked|nude|topless|porn(?:ography)?|erotic|fetish|sexually\\s+explicit)\\b/i;
+  const pornTerms = /\\b(?:porn(?:ography)?|xxx|hentai|adult\\s+(?:video|content))\\b/i;
+  if (minorTerms.test(value) && explicitTerms.test(value)) {
+    return { flagged: true, category: "sexual_content_involving_minors" };
+  }
+  if (pornTerms.test(value)) {
+    return { flagged: true, category: "pornographic_content" };
+  }
+  return { flagged: false, category: null };
+}
+function recordModerationFlag(category) {
+  // Log only the category; never write the user's message or explicit text to logs.
+  console.warn("[MODERATION] Request blocked. Category:", category);
+}
+
 function requireAuth(req, res, next) {
   const user = readSession(req);
   if (!user) return res.status(401).json({ error: "Please sign in with Google to continue.", code: "AUTH_REQUIRED" });
@@ -313,6 +331,16 @@ app.post("/api/auth/google", async (req, res) => {
     return res.status(401).json({ error: "Google could not verify this sign-in. Please try again." });
   }
 });
+app.post("/api/moderation/check", requireAuth, (req, res) => {
+  const result = classifyContent(req.body?.text);
+  if (result.flagged) recordModerationFlag(result.category);
+  res.set("Cache-Control", "no-store");
+  res.json({
+    flagged: result.flagged,
+    message: result.flagged ? "Your text has been flagged by our systems." : null
+  });
+});
+
 app.post("/api/auth/logout", (_req, res) => {
   res.clearCookie(SESSION_COOKIE, {
     httpOnly: true,
@@ -456,6 +484,17 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     content: String(item.content || "").slice(0, 12_000)
   })).filter((item) => item.content.trim());
 
+  const latestPrompt = [...safeMessages].reverse().find((item) => item.role === "user")?.content || "";
+  const moderationResult = classifyContent(latestPrompt);
+  if (moderationResult.flagged) {
+    recordModerationFlag(moderationResult.category);
+    return res.status(400).json({
+      flagged: true,
+      code: "CONTENT_FLAGGED",
+      error: "Your text has been flagged by our systems."
+    });
+  }
+
   const webSearchRequested = req.body.webSearch === true;
 
   // Read the signed-in user's GitHub extension connection for this chat request.
@@ -597,6 +636,15 @@ app.post("/api/chat", requireAuth, async (req, res) => {
 
 app.get("/api/youtube/search", requireAuth, async (req, res) => {
   const query = String(req.query.q || "").trim().slice(0, 100);
+  const moderationResult = classifyContent(query);
+  if (moderationResult.flagged) {
+    recordModerationFlag(moderationResult.category);
+    return res.status(400).json({
+      flagged: true,
+      code: "CONTENT_FLAGGED",
+      error: "Your text has been flagged by our systems."
+    });
+  }
   if (query.length < 2) {
     return res.status(400).json({ error: "Enter at least 2 characters to search YouTube." });
   }
