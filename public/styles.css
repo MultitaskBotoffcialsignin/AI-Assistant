@@ -101,3 +101,12 @@
 .auth-card .auth-footnote{font-size:10px;color:#75819a}
 .auth-error{min-height:18px;color:#ff9c9c!important;font-size:11px!important}
 body.auth-locked{overflow:hidden}
+
+
+/* Google sign-in confirmation while the server verifies the new session */
+.login-status{position:fixed;inset:0;z-index:1100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:radial-gradient(ellipse at 50% 20%,#20294a 0%,#0b0e18 52%,#080a10 100%);text-align:center}
+.login-status[hidden]{display:none}
+.login-status strong{max-width:90%;font:600 17px/1.5 var(--display);color:#f4f6fc;overflow-wrap:anywhere}
+.login-spinner{width:34px;height:34px;border:3px solid #303a54;border-top-color:#8c9aff;border-radius:50%;animation:login-spin .8s linear infinite}
+@keyframes login-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.login-spinner{animation:none}}
