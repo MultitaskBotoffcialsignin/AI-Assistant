@@ -215,6 +215,9 @@ app.post("/api/chat", async (req, res) => {
     content: String(item.content || "").slice(0, 12_000)
   })).filter((item) => item.content.trim());
 
+  const webSearchRequested = req.body.webSearch === true;
+
+
   if (!safeMessages.some((item) => item.role === "user")) {
     return res.status(400).json({ error: "At least one user message is required." });
   }
@@ -223,7 +226,9 @@ app.post("/api/chat", async (req, res) => {
   }
 
   try {
-    const systemText = "You are AI Assistant, a helpful, clear, and safe AI assistant.";
+    const systemText = webSearchRequested
+      ? "You are AI Assistant, a helpful, clear, and safe AI assistant. The user has requested a web search. Use the Google Search tool to look for relevant public web information before answering. Do not claim you searched if you did not. Base current facts on retrieved sources."
+      : "You are AI Assistant, a helpful, clear, and safe AI assistant.";
     const contents = safeMessages.map((item) => ({
       role: item.role === "assistant" ? "model" : "user",
       parts: [{ text: item.content }]
@@ -241,7 +246,8 @@ app.post("/api/chat", async (req, res) => {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemText }] },
           contents,
-          generationConfig: { temperature: 0.7 }
+          ...(webSearchRequested ? { tools: [{ googleSearch: {} }] } : {}),
+          generationConfig: { temperature: webSearchRequested ? 1.0 : 0.7 }
         }),
         signal: AbortSignal.timeout(90_000)
       }
@@ -265,7 +271,23 @@ app.post("/api/chat", async (req, res) => {
       console.error("Gemini returned no text:", JSON.stringify(data.promptFeedback || data.candidates?.[0] || {}));
       return res.status(502).json({ error: "Gemini returned no text. Try a different message." });
     }
-    res.json({ reply });
+    const grounding = data.candidates?.[0]?.groundingMetadata || {};
+    const sources = (grounding.groundingChunks || [])
+      .filter((chunk) => chunk.web?.uri)
+      .map((chunk) => ({
+        title: String(chunk.web.title || chunk.web.uri).slice(0, 300),
+        url: chunk.web.uri
+      }));
+    const searchQueries = (grounding.webSearchQueries || []).map((query) => String(query).slice(0, 300));
+    res.json({
+      reply,
+      search: {
+        requested: webSearchRequested,
+        performed: Boolean(sources.length || searchQueries.length || grounding.searchEntryPoint),
+        queries: searchQueries,
+        sources
+      }
+    });
   } catch (error) {
     console.error("Gemini chat request failed:", error.message);
     res.status(504).json({ error: "The Gemini request timed out or could not connect. Please try again." });
