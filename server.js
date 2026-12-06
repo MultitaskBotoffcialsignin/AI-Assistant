@@ -1046,6 +1046,21 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     }
     const latestAssistantMessage = [...safeMessages].reverse().find(item => item.role === "assistant")?.content || "";
     const latestUserInstruction = latestUserMessage.replace(new RegExp("https?://\\S+", "gi"), " ").trim();
+    const asksToCreateSheet = !sheetUrlMatch &&
+      new RegExp("\\b(?:create|make|start)\\b", "i").test(latestUserInstruction) &&
+      new RegExp("\\b(?:google\\s+)?(?:sheet|spreadsheet)\\b", "i").test(latestUserInstruction);
+    if (asksToCreateSheet) {
+      if (!workspaceConnection || !workspaceConnection.services.includes("sheets")) return res.status(403).json({ error: "Connect Google Sheets in Extensions before creating a spreadsheet." });
+      const titleMatch = latestUserInstruction.match(new RegExp("\\b(?:called|named|titled)\\s+['\\"]?([^'\\"]{1,100})", "i"));
+      const title = titleMatch ? titleMatch[1].trim() : "AI Assistant Spreadsheet";
+      try {
+        const created = await createGoogleSpreadsheet(workspaceConnection, res, title);
+        return res.json({ reply: "Created your Google Sheet: [" + created.title + "](" + created.url + "). You can paste the link here and tell me what data to add.", spreadsheetCreate: { success: true, ...created }, search: { requested: false, performed: false, queries: [], sources: [] } });
+      } catch (error) {
+        console.error("Google Sheets chat create failed:", error.status || "", error.message);
+        return res.status(502).json({ error: "I couldn't create the Google Sheet. Reconnect Google Sheets and try again." });
+      }
+    }
     const asksToWriteSheet = Boolean(sheetUrlMatch) &&
       new RegExp("\\b(?:write|put|insert|paste|add|save|update|edit)\\b", "i").test(latestUserInstruction) &&
       new RegExp("\\b(?:sheet|spreadsheet|google sheets|into it|in it|there)\\b", "i").test(latestUserInstruction);
