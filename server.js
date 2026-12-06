@@ -893,7 +893,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     // The link may have been sent several turns before the user's current instruction.
     const docUrlMatch = [...safeMessages].reverse()
       .filter(item => item.role === "user")
-      .map(item => item.content.match(/https?:\\/\\/docs\\.google\\.com\\/document\\/d\\/([a-zA-Z0-9_-]+)/i))
+      .map(item => item.content.match(new RegExp("https?://docs\\.google\\.com/document/d/([a-zA-Z0-9_-]+)", "i")))
       .find(Boolean);
     if (docUrlMatch) {
       if (!workspaceConnection || !workspaceConnection.services.includes("docs")) {
