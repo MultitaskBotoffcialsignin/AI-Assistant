@@ -1243,6 +1243,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
 
   // Read the signed-in user's GitHub extension connection for this chat request.
   const latestUserMessage = [...safeMessages].reverse().find((item) => item.role === "user")?.content || "";
+  const latestUserInstruction = latestUserMessage.replace(new RegExp("https?://\\S+", "gi"), " ").trim();
 
   // Keep the assistant's public identity consistent; do not expose the underlying model provider.
   const identityQuestion = latestUserMessage
@@ -1441,7 +1442,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       }
     }
     const latestAssistantMessage = [...safeMessages].reverse().find(item => item.role === "assistant")?.content || "";
-    const latestUserInstruction = latestUserMessage.replace(new RegExp("https?://\\S+", "gi"), " ").trim();
+
     const asksToCreatePresentation = !slidesUrlMatch &&
       /\b(?:create|make|build|start)\b/i.test(latestUserInstruction) &&
       /\b(?:presentation|slides?|slide\s+deck)\b/i.test(latestUserInstruction);
