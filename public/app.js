@@ -402,9 +402,11 @@ async function sendMessage(text) {
     }
   } catch (error) {
     state.messages.pop();
-    const notice = "AI Assistant couldn't complete its safety check, so this message wasn't sent. Please try again.";
+    const notice = error.name === "AbortError"
+      ? "Generation stopped."
+      : "AI Assistant couldn't complete its safety check, so this message wasn't sent. Please try again.";
     addMessage("assistant", notice, true);
-    toast(notice);
+    if (error.name !== "AbortError") toast(notice);
     state.busy = false;
     activeChatController = null;
     setSendButtonWorking(false);
