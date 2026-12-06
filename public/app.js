@@ -436,7 +436,7 @@ document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",(
 document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{switchView("chat");$("chatInput").value=b.dataset.prompt;$("chatInput").focus();}));
 $("newChat").onclick=newChat;$("openSidebar").onclick=()=>$("sidebar").classList.add("open");$("closeSidebar").onclick=()=>$("sidebar").classList.remove("open");
 $("settingsButton").onclick=()=>toast("Account settings will be enabled with the authentication setup.");
-$("profileButton").onclick=()=>toast("You are browsing as a guest. Sign-in is not configured yet.");
+$("profileButton").onclick=()=>signedInUser ? signOut() : (showAuthGate(true), loadGoogleSignIn());
 
 $("youtubeSearchForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -524,9 +524,105 @@ $("playerReopen").onclick=()=>{
   $("miniPlayer").classList.remove("player-hidden");
   $("playerReopen").hidden=true;
 };
+
+let signedInUser = null;
+function showAuthGate(show) {
+  $("authGate").hidden = !show;
+  document.body.classList.toggle("auth-locked", show);
+}
+function updateProfile(user) {
+  signedInUser = user || null;
+  const row = $("profileButton");
+  if (!row) return;
+  const avatar = row.querySelector(".avatar");
+  const labels = row.querySelector("div:nth-child(2)");
+  if (avatar) {
+    avatar.textContent = user?.picture ? "" : (user?.name?.[0] || "U").toUpperCase();
+    avatar.style.backgroundImage = user?.picture ? `url("${user.picture.replace(/["\\\\]/g, "")}")` : "none";
+    avatar.style.backgroundSize = "cover";
+    avatar.style.backgroundPosition = "center";
+  }
+  if (labels) {
+    labels.querySelector("strong").textContent = user?.name || "Guest";
+    labels.querySelector("small").textContent = user?.email || "Not signed in";
+  }
+}
+async function loadGoogleSignIn() {
+  const errorBox = $("authError");
+  try {
+    const response = await fetch("/api/auth/config");
+    const config = await response.json();
+    if (!config.clientId) {
+      if (errorBox) errorBox.textContent = "Google sign-in needs GOOGLE_CLIENT_ID and SESSION_SECRET in the server settings.";
+      return;
+    }
+    const waitForGoogle = () => new Promise((resolve, reject) => {
+      let attempts = 0;
+      const timer = setInterval(() => {
+        if (window.google?.accounts?.id) { clearInterval(timer); resolve(); }
+        else if (++attempts > 80) { clearInterval(timer); reject(new Error("Google sign-in could not load. Refresh the page and try again.")); }
+      }, 100);
+    });
+    await waitForGoogle();
+    google.accounts.id.initialize({ client_id: config.clientId, callback: window.handleGoogleCredential });
+    google.accounts.id.renderButton($("googleSignInButton"), {
+      theme: "filled_black", size: "large", shape: "pill", text: "continue_with", width: 280
+    });
+  } catch (error) {
+    if (errorBox) errorBox.textContent = error.message;
+  }
+}
+window.handleGoogleCredential = async (response) => {
+  const errorBox = $("authError");
+  if (errorBox) errorBox.textContent = "";
+  try {
+    const result = await fetch("/api/auth/google", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential: response.credential })
+    });
+    const data = await result.json();
+    if (!result.ok) throw new Error(data.error || "Google sign-in failed.");
+    updateProfile(data.user);
+    showAuthGate(false);
+    toast("Signed in successfully.");
+  } catch (error) {
+    if (errorBox) errorBox.textContent = error.message;
+  }
+};
+async function checkAuthentication() {
+  try {
+    const response = await fetch("/api/me");
+    const data = await response.json();
+    if (data.authenticated && data.user) {
+      updateProfile(data.user);
+      showAuthGate(false);
+    } else {
+      updateProfile(null);
+      showAuthGate(true);
+      loadGoogleSignIn();
+    }
+  } catch {
+    showAuthGate(true);
+    const errorBox = $("authError");
+    if (errorBox) errorBox.textContent = "Could not connect to the sign-in service. Refresh and try again.";
+  }
+}
+async function signOut() {
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+    updateProfile(null);
+    showAuthGate(true);
+    loadGoogleSignIn();
+    toast("You have signed out.");
+  } catch {
+    toast("Sign-out failed. Please try again.");
+  }
+}
+
 async function checkHealth(){
   try{const r=await fetch("/api/health");const d=await r.json();$("systemStatus").textContent=d.aiConfigured?"AI ready":"AI setup needed";}
   catch{$("systemStatus").textContent="Server unavailable";}
 }
 try{state.chats=JSON.parse(sessionStorage.getItem("ai-assistant-chats")||"[]");}catch{state.chats=[];}
-updateHistory();checkHealth();
+updateHistory();checkHealth();checkAuthentication();
