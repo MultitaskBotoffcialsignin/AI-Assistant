@@ -268,9 +268,9 @@ function openGithubConnection(req) {
 
 function classifyContent(text) {
   const value = String(text || "").slice(0, 12000);
-  const minorTerms = /\\b(?:kid|kids|child|children|minors?|underage|teens?|teenagers?)\\b/i;
-  const explicitTerms = /\\b(?:naked|nude|nudity|undressed|topless|porn(?:ography)?|erotic|fetish|sexualized|sexually\\s+explicit|explicit\\s+sexual)\\b/i;
-  const pornTerms = /\\b(?:porn(?:ography)?|xxx|hentai|nsfw|nudes?|erotica|onlyfans|rule\\s*34|adult\\s+(?:video|content))\\b/i;
+  const minorTerms = /\b(?:kid|kids|child|children|minors?|underage|teens?|teenagers?)\b/i;
+  const explicitTerms = /\b(?:naked|nude|nudity|undressed|topless|porn(?:ography)?|erotic|fetish|sexualized|sexually\s+explicit|explicit\s+sexual)\b/i;
+  const pornTerms = /\b(?:porn(?:ography)?|xxx|hentai|nsfw|nudes?|erotica|onlyfans|rule\s*34|adult\s+(?:video|content))\b/i;
   if (minorTerms.test(value) && explicitTerms.test(value)) {
     return { flagged: true, category: "sexual_content_involving_minors" };
   }
