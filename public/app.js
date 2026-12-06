@@ -442,7 +442,7 @@ $("connectionAllow")?.addEventListener("click", () => {
 
 let pendingAttachments = [];
 const attachmentMimeByExtension = {
-  jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", webp:"image/webp", gif:"image/gif",
+  jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", webp:"image/webp",
   mp4:"video/mp4", mpeg:"video/mpeg", mov:"video/quicktime", webm:"video/webm",
   mp3:"audio/mpeg", wav:"audio/wav", ogg:"audio/ogg", aac:"audio/aac", flac:"audio/flac", m4a:"audio/mp4",
   pdf:"application/pdf", txt:"text/plain", csv:"text/csv", md:"text/markdown", json:"application/json"
@@ -543,7 +543,7 @@ async function sendMessage(text) {
     $("chatInput").focus();
     return;
   }
-  const workspaceService = findWorkspaceConnectRequest(prompt);
+  const workspaceService = attachments.length ? null : findWorkspaceConnectRequest(prompt);
   if (workspaceService) {
     showWorkspaceConnectionRequest(workspaceService);
     const reply = `Connection request displayed for ${workspaceService.name}. No account access is granted until Google OAuth is configured and you authorize it.`;
@@ -556,7 +556,7 @@ async function sendMessage(text) {
     $("chatInput").focus();
     return;
   }
-  const musicCommand = parseMusicCommand(prompt);
+  const musicCommand = attachments.length ? null : parseMusicCommand(prompt);
   if (musicCommand) {
     const pending = addMessage("assistant", "");
     try {
@@ -636,7 +636,7 @@ $("attachmentPlus").addEventListener("click", () => { $("attachmentMenu").hidden
 document.querySelectorAll("[data-attachment-kind]").forEach(button => button.addEventListener("click", () => {
   const kind = button.dataset.attachmentKind;
   const accepts = {
-    image: "image/jpeg,image/png,image/webp,image/gif",
+    image: "image/jpeg,image/png,image/webp",
     video: "video/mp4,video/mpeg,video/quicktime,video/webm",
     audio: "audio/mpeg,audio/wav,audio/ogg,audio/aac,audio/flac,audio/mp4",
     file: "application/pdf,text/plain,text/csv,text/markdown,application/json"
