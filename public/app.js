@@ -94,33 +94,59 @@ function playNextQueuedVideo() {
   return false;
 }
 
-function loadYouTubeIframeAPI() {
-  if (window.YT?.Player || document.getElementById("youtube-iframe-api")) return;
-  const script = document.createElement("script");
-  script.id = "youtube-iframe-api";
-  script.src = "https://www.youtube.com/iframe_api";
-  document.head.append(script);
-  window.onYouTubeIframeAPIReady = () => {
-    ytPlayer = new YT.Player("ytFrame", {
-      events: {
-        onReady: () => {
-          ytApiReady = true;
-          if (currentVideo) ytPlayer.loadVideoById(currentVideo.videoId);
-        },
-        onStateChange: (event) => {
-          if (event.data === YT.PlayerState.ENDED) playNextQueuedVideo();
-        },
-        onError: (event) => {
-          const unavailable = currentVideo?.title || "This video";
-          toast(`${unavailable} can't play in the embedded player. Trying the next queued song.`);
-          if (!playNextQueuedVideo()) {
-            $("trackTitle").textContent = "Video unavailable";
-            $("trackSubtitle").textContent = "Try another song";
-          }
+function initializeYouTubePlayer() {
+  if (!window.YT?.Player || ytPlayer) return;
+  ytPlayer = new YT.Player("ytFrame", {
+    playerVars: {
+      autoplay: 1,
+      controls: 1,
+      playsinline: 1,
+      rel: 0,
+      enablejsapi: 1
+    },
+    events: {
+      onReady: () => {
+        ytApiReady = true;
+        if (currentVideo) {
+          ytPlayer.loadVideoById(currentVideo.videoId);
+          $("miniPlayer").classList.remove("player-hidden");
+          $("playerReopen").hidden = true;
+        }
+      },
+      onStateChange: (event) => {
+        if (event.data === YT.PlayerState.ENDED) playNextQueuedVideo();
+      },
+      onAutoplayBlocked: () => {
+        toast("Your browser blocked automatic playback. Press Play in the video player to start.");
+        $("miniPlayer").classList.remove("player-hidden");
+        $("playerReopen").hidden = true;
+      },
+      onError: (event) => {
+        const unavailable = currentVideo?.title || "This video";
+        toast(`${unavailable} can't play in the embedded player. Trying the next queued song.`);
+        if (!playNextQueuedVideo()) {
+          $("trackTitle").textContent = "Video unavailable";
+          $("trackSubtitle").textContent = "Try another song";
         }
       }
-    });
-  };
+    }
+  });
+}
+
+function loadYouTubeIframeAPI() {
+  // Handle all three cases: API already loaded, script still loading, or not yet requested.
+  if (window.YT?.Player) {
+    initializeYouTubePlayer();
+    return;
+  }
+  window.onYouTubeIframeAPIReady = initializeYouTubePlayer;
+  if (!document.getElementById("youtube-iframe-api")) {
+    const script = document.createElement("script");
+    script.id = "youtube-iframe-api";
+    script.src = "https://www.youtube.com/iframe_api";
+    script.onerror = () => toast("The YouTube player could not load. Check your connection and refresh.");
+    document.head.append(script);
+  }
 }
 loadYouTubeIframeAPI();
 
@@ -347,6 +373,9 @@ function playYouTubeVideo(video) {
   $("youtubeWatchLink").href = `https://www.youtube.com/watch?v=${video.videoId}`;
   if (ytPlayer && ytApiReady) {
     ytPlayer.loadVideoById(video.videoId);
+  } else {
+    // Keep the selected video; the player's onReady handler starts it when the API finishes loading.
+    loadYouTubeIframeAPI();
   }
   $("miniPlayer").classList.remove("player-hidden");
   $("playerReopen").hidden = true;
