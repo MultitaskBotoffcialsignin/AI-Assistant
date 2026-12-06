@@ -883,7 +883,7 @@ function handleWorkspaceRedirect() {
   const result = params.get("workspace");
   if (!result) return;
   if (result === "connected") toast("Google Workspace service connected successfully.");
-  else if (result === "setup") toast("Workspace connection needs Google OAuth credentials in Render.");
+  else if (result === "setup") toast("Google Workspace is not ready yet. Check its connection settings.");
   else toast("Google Workspace connection was not completed. Check Google OAuth settings and try again.");
   params.delete("workspace");
   const query = params.toString();
