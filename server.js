@@ -606,6 +606,49 @@ function extractGoogleDocTabsText(tabs, output = []) {
   }
   return output.join("\n");
 }
+function markdownToGoogleDocText(markdown) {
+  return String(markdown || "")
+    .replace(/
+/g, "\n")
+    .replace(/^\s*```[^\n]*\n([\s\S]*?)\n```\s*$/gm, "$1")
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "• ")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/__(.*?)__/g, "$1")
+    .replace(/\*(.*?)\*/g, "$1")
+    .replace(/_(.*?)_/g, "$1")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, "$1 ($2)")
+    .replace(/^\s*---+\s*$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+async function writeGoogleDocument(connection, res, documentId, markdown) {
+  const accessToken = await getWorkspaceAccessToken(connection, res);
+  const document = await fetchGoogleDocument(connection, res, documentId);
+  const text = markdownToGoogleDocText(markdown);
+  if (!text) throw new Error("There is no content to write to the Google Doc.");
+  const endIndex = Number(document.endIndex || 1);
+  const insertIndex = Math.max(1, endIndex - 1);
+  const insertText = (endIndex > 1 ? "\n\n" : "") + text + "\n";
+  const response = await fetch("https://docs.googleapis.com/v1/documents/" + encodeURIComponent(documentId) + ":batchUpdate", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + accessToken,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      requests: [{ insertText: { location: { index: insertIndex }, text: insertText } }]
+    }),
+    signal: AbortSignal.timeout(20_000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error?.message || "Google Docs write request failed.");
+    error.status = response.status;
+    throw error;
+  }
+  return { title: document.title, url: document.url, insertedCharacters: text.length };
+}
 async function fetchGoogleDocument(connection, res, documentId) {
   const accessToken = await getWorkspaceAccessToken(connection, res);
   const response = await fetch("https://docs.googleapis.com/v1/documents/" + encodeURIComponent(documentId) + "?includeTabsContent=true", {
@@ -618,10 +661,16 @@ async function fetchGoogleDocument(connection, res, documentId) {
     error.status = response.status;
     throw error;
   }
+  const firstTab = data.tabs?.[0];
+  const bodyContent = firstTab?.documentTab?.body?.content || data.body?.content || [];
+  const endIndex = bodyContent.length
+    ? Number(bodyContent[bodyContent.length - 1].endIndex || 1)
+    : 1;
   return {
     id: data.documentId,
     title: data.title || "Untitled Google Doc",
     text: (data.tabs?.length ? extractGoogleDocTabsText(data.tabs) : extractGoogleDocText(data.body?.content)).slice(0, 24000),
+    endIndex,
     url: "https://docs.google.com/document/d/" + encodeURIComponent(data.documentId) + "/edit"
   };
 }
@@ -674,6 +723,30 @@ app.get("/api/workspace/docs/:documentId", requireAuth, async (req, res) => {
     console.error("Google Docs read failed:", error.status || "", error.message);
     return res.status(error.status === 401 || error.status === 403 ? 502 : 500).json({
       error: "Could not read that Google Doc. Check its sharing permissions and reconnect Google Docs if needed."
+    });
+  }
+});
+
+app.post("/api/workspace/docs/:documentId/write", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req);
+  res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("docs")) {
+    return res.status(403).json({ error: "Connect Google Docs in Extensions first.", code: "DOCS_NOT_CONNECTED" });
+  }
+  const documentId = String(req.params.documentId || "").trim();
+  if (!/^[a-zA-Z0-9_-]{10,200}$/.test(documentId)) {
+    return res.status(400).json({ error: "That Google Docs document ID is not valid." });
+  }
+  const content = String(req.body?.content || "").slice(0, 24000);
+  if (!content.trim()) return res.status(400).json({ error: "There is no content to write." });
+  try {
+    const result = await writeGoogleDocument(connection, res, documentId, content);
+    console.log("Google Docs write succeeded:", documentId, result.insertedCharacters, "characters");
+    return res.json({ success: true, ...result });
+  } catch (error) {
+    console.error("Google Docs write failed:", error.status || "", error.message);
+    return res.status(error.status === 401 || error.status === 403 ? 502 : 500).json({
+      error: "Google Docs could not save the changes. Check the document permissions and reconnect Google Docs if needed."
     });
   }
 });
@@ -908,6 +981,29 @@ app.post("/api/chat", requireAuth, async (req, res) => {
           console.error("Google Docs chat read failed:", error.status || "", error.message);
           return res.status(502).json({ error: "Could not open that Google Doc. Check its sharing permissions and reconnect Google Docs if needed." });
         }
+      }
+    }
+    const latestAssistantMessage = [...safeMessages].reverse().find(item => item.role === "assistant")?.content || "";
+    const asksToWriteDocument = Boolean(docUrlMatch) &&
+      /\b(?:write|put|insert|paste|add|save|update|edit)\b/i.test(latestUserMessage) &&
+      /\b(?:document|google doc|doc|into it|in it|there)\b/i.test(latestUserMessage);
+    if (asksToWriteDocument) {
+      if (!workspaceConnection || !workspaceConnection.services.includes("docs")) {
+        return res.status(403).json({ error: "Connect Google Docs in Extensions before writing to a document." });
+      }
+      if (!latestAssistantMessage.trim()) {
+        return res.status(400).json({ error: "I couldn't find the content to put in the document. Ask me to create it first, then tell me to write it into the Doc." });
+      }
+      try {
+        const result = await writeGoogleDocument(workspaceConnection, res, docUrlMatch[1], latestAssistantMessage);
+        return res.json({
+          reply: "Successfully saved the content to your Google Doc: [" + result.title + "](" + result.url + "). I inserted " + result.insertedCharacters + " characters. Refresh the document to see the changes.",
+          documentWrite: { success: true, url: result.url, insertedCharacters: result.insertedCharacters },
+          search: { requested: false, performed: false, queries: [], sources: [] }
+        });
+      } catch (error) {
+        console.error("Google Docs chat write failed:", error.status || "", error.message);
+        return res.status(502).json({ error: "I couldn't save the content to Google Docs. Check that you have edit access to the document, then reconnect Google Docs and try again." });
       }
     }
     if (asksForDriveFiles) {
