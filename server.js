@@ -542,6 +542,45 @@ function openWorkspaceConnection(req) {
   }
   return null;
 }
+async function getWorkspaceAccessToken(connection, res) {
+  const oauth = workspaceOAuthClient();
+  if (!oauth) throw new Error("Google Workspace OAuth is not configured.");
+  const expiry = Number(connection.tokens.expiry_date || 0);
+  if (connection.tokens.access_token && expiry > Date.now() + 60_000) {
+    return connection.tokens.access_token;
+  }
+  if (!connection.tokens.refresh_token) {
+    throw new Error("Google authorization expired. Reconnect Google Drive.");
+  }
+  oauth.setCredentials({ refresh_token: connection.tokens.refresh_token });
+  const refreshed = await oauth.refreshAccessToken();
+  const tokens = { ...connection.tokens, ...refreshed.credentials };
+  if (!tokens.refresh_token) tokens.refresh_token = connection.tokens.refresh_token;
+  connection.tokens = tokens;
+  connection.updatedAt = Date.now();
+  setWorkspaceConnectionCookie(res, connection);
+  return tokens.access_token;
+}
+async function fetchWorkspaceDriveFiles(connection, res) {
+  const accessToken = await getWorkspaceAccessToken(connection, res);
+  const params = new URLSearchParams({
+    pageSize: "50",
+    orderBy: "modifiedTime desc",
+    q: "trashed = false",
+    fields: "files(id,name,mimeType,webViewLink,modifiedTime),nextPageToken"
+  });
+  const response = await fetch("https://www.googleapis.com/drive/v3/files?" + params.toString(), {
+    headers: { Authorization: "Bearer " + accessToken },
+    signal: AbortSignal.timeout(20_000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error?.message || "Google Drive file listing failed.");
+    error.status = response.status;
+    throw error;
+  }
+  return Array.isArray(data.files) ? data.files : [];
+}
 function setWorkspaceConnectionCookie(res, data) {
   const value = sealWorkspaceConnection(data);
   res.cookie(WORKSPACE_CONNECTION_COOKIE, value, {
@@ -549,6 +588,32 @@ function setWorkspaceConnectionCookie(res, data) {
     path: "/", maxAge: 30 * 24 * 60 * 60 * 1000
   });
 }
+app.get("/api/workspace/drive/files", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req);
+  res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("drive")) {
+    return res.status(403).json({ error: "Connect Google Drive in Extensions first.", code: "DRIVE_NOT_CONNECTED" });
+  }
+  try {
+    const files = await fetchWorkspaceDriveFiles(connection, res);
+    return res.json({
+      files: files.map(file => ({
+        id: file.id,
+        name: file.name || "Untitled",
+        type: file.mimeType || "Unknown",
+        url: file.webViewLink || "",
+        modifiedTime: file.modifiedTime || null
+      })),
+      count: files.length,
+      limit: 50
+    });
+  } catch (error) {
+    console.error("Google Drive file listing failed:", error.status || "", error.message);
+    return res.status(error.status === 401 || error.status === 403 ? 502 : 500).json({
+      error: "Could not retrieve Google Drive files. Try reconnecting Google Drive and then try again."
+    });
+  }
+});
 app.get("/api/workspace/status", requireAuth, (req, res) => {
   const connection = openWorkspaceConnection(req);
   res.set("Cache-Control", "no-store");
@@ -754,6 +819,33 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     const sourceContext = webResults.map((item, index) =>
       `[Source ${index + 1}] ${item.title || "Untitled"}\nURL: ${item.url || ""}\nPublished: ${item.published_date || "Not provided"}\nInformation: ${String(item.content || "").slice(0, 3500)}`
     ).join("\n\n");
+    let driveContext = "";
+    const asksForDriveFiles = /\\b(?:show|list|find|what are|which are)\\b/i.test(latestUserMessage) &&
+      /\\b(?:my\\s+)?(?:google\\s+)?drive\\b/i.test(latestUserMessage) &&
+      /\\b(?:files|documents|items|contents)\\b/i.test(latestUserMessage);
+    const workspaceConnection = openWorkspaceConnection(req);
+    if (asksForDriveFiles) {
+      if (!workspaceConnection || !workspaceConnection.services.includes("drive")) {
+        driveContext = "Google Drive is not connected. Tell the user to connect Google Drive in Extensions.";
+      } else {
+        try {
+          const driveFiles = await fetchWorkspaceDriveFiles(workspaceConnection, res);
+          driveContext = driveFiles.length
+            ? "LIVE GOOGLE DRIVE FILES (retrieved from the signed-in user's connected Drive; at most 50 files):\\n" +
+              driveFiles.map(file => JSON.stringify({
+                name: file.name || "Untitled",
+                type: file.mimeType || "Unknown",
+                url: file.webViewLink || "",
+                modifiedTime: file.modifiedTime || null
+              })).join("\\n") +
+              "\\nWhen answering, list file names and include their URLs as Markdown links when a URL is present. Explain this is a limited list if asked for all files."
+            : "Google Drive returned no files visible to this app.";
+        } catch (error) {
+          console.error("Google Drive chat listing failed:", error.status || "", error.message);
+          return res.status(502).json({ error: "Could not retrieve Google Drive files. Try reconnecting Google Drive and then try again." });
+        }
+      }
+    }
     let extensionContext = githubConnection
       ? `GitHub extension connection status: CONNECTED. Connected GitHub username: @${githubConnection.login}. Do not claim to have read repository files unless their contents are explicitly included in the context.`
       : "GitHub extension connection status: NOT CONNECTED. Do not claim the user's GitHub account is connected.";
