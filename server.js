@@ -24,7 +24,7 @@ async function askGemini(message) {
 
   const model = process.env.AI_CHAT_MODEL || "gemini-3.5-flash-lite";
   const upstream = await fetch(
-    \`\${GEMINI_API_BASE}/models/\${encodeURIComponent(model)}:generateContent\`,
+    `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`,
     {
       method: "POST",
       headers: {
@@ -231,7 +231,7 @@ app.post("/api/chat", async (req, res) => {
 
     const model = process.env.AI_CHAT_MODEL || "gemini-3.5-flash-lite";
     const upstream = await fetch(
-      \`\${GEMINI_API_BASE}/models/\${encodeURIComponent(model)}:generateContent\`,
+      `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: "POST",
         headers: {
@@ -252,7 +252,7 @@ app.post("/api/chat", async (req, res) => {
       const providerMessage = data.error?.message || data.message || "No error details returned";
       console.error("Gemini chat provider error:", upstream.status, providerMessage);
       return res.status(502).json({
-        error: \`Gemini returned HTTP \${upstream.status}. Check the server logs for the provider's error details.\`
+        error: `Gemini returned HTTP ${upstream.status}. Check the server logs for the provider's error details.`
       });
     }
 
@@ -293,7 +293,7 @@ app.get("/api/youtube/search", async (req, res) => {
       regionCode: "US"
     });
     const upstream = await fetch(
-      \`https://www.googleapis.com/youtube/v3/search?\${params.toString()}\`,
+      `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
       { signal: AbortSignal.timeout(20_000) }
     );
     const data = await upstream.json().catch(() => ({}));
@@ -320,5 +320,5 @@ app.get("/api/youtube/search", async (req, res) => {
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(\`AI Assistant server listening on port \${PORT}\`);
+  console.log(`AI Assistant server listening on port ${PORT}`);
 });
