@@ -75,3 +75,16 @@
 .grounding-sources strong{font-size:11px;color:#dce4fa}
 .grounding-sources a{color:#9eafff;font-size:11px;line-height:1.5;text-decoration:none;overflow-wrap:anywhere}
 .grounding-sources a:hover{text-decoration:underline}
+
+/* Readable assistant response typography */
+.message.assistant .message-content{white-space:normal;line-height:1.75}
+.formatted-answer p{margin:0 0 12px}
+.formatted-answer p:last-child{margin-bottom:0}
+.formatted-answer h2{font:600 18px/1.35 var(--display);letter-spacing:-.35px;margin:20px 0 9px;color:#f4f6fc}
+.formatted-answer h3{font:600 15px/1.4 var(--display);margin:17px 0 7px;color:#e8ecfa}
+.formatted-answer h2:first-child,.formatted-answer h3:first-child{margin-top:0}
+.formatted-answer ul,.formatted-answer ol{margin:7px 0 14px;padding-left:23px}
+.formatted-answer li{padding-left:4px;margin:5px 0}
+.formatted-answer li::marker{color:#9eafff}
+.formatted-answer strong{color:#fff;font-weight:700}
+.formatted-answer em{color:#d5dcf0}
