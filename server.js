@@ -222,6 +222,50 @@ function readSession(req) {
     return payload;
   } catch { return null; }
 }
+
+function readSignedCookie(req, cookieName) {
+  const cookies = String(req.headers.cookie || "").split(";").map(v => v.trim());
+  const entry = cookies.find(v => v.startsWith(cookieName + "="));
+  if (!entry) return null;
+  let token;
+  try { token = decodeURIComponent(entry.slice(cookieName.length + 1)); } catch { return null; }
+  const [encoded, signature] = token.split(".");
+  if (!encoded || !signature || !process.env.SESSION_SECRET) return null;
+  const expected = crypto.createHmac("sha256", process.env.SESSION_SECRET).update(encoded).digest();
+  let actual;
+  try { actual = Buffer.from(signature, "base64url"); } catch { return null; }
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    return payload.exp && payload.exp >= Date.now() ? payload : null;
+  } catch { return null; }
+}
+function githubEncryptionKey() {
+  return crypto.createHash("sha256").update(process.env.SESSION_SECRET + ":github-token-storage").digest();
+}
+function sealGithubConnection(data) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", githubEncryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(data), "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), encrypted].map(part => part.toString("base64url")).join(".");
+}
+function openGithubConnection(req) {
+  const cookies = String(req.headers.cookie || "").split(";").map(v => v.trim());
+  const entry = cookies.find(v => v.startsWith("ai_assistant_github="));
+  if (!entry || !process.env.SESSION_SECRET) return null;
+  try {
+    const parts = decodeURIComponent(entry.slice("ai_assistant_github=".length)).split(".");
+    if (parts.length !== 3) return null;
+    const [iv, tag, encrypted] = parts.map(part => Buffer.from(part, "base64url"));
+    const decipher = crypto.createDecipheriv("aes-256-gcm", githubEncryptionKey(), iv);
+    decipher.setAuthTag(tag);
+    const raw = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
+    const data = JSON.parse(raw);
+    if (data.sub !== req.user.sub || (data.expiresAt && data.expiresAt <= Date.now())) return null;
+    return data;
+  } catch { return null; }
+}
+
 function requireAuth(req, res, next) {
   const user = readSession(req);
   if (!user) return res.status(401).json({ error: "Please sign in with Google to continue.", code: "AUTH_REQUIRED" });
@@ -275,6 +319,111 @@ app.post("/api/auth/logout", (_req, res) => {
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/"
+  });
+  res.json({ success: true });
+});
+
+
+const GITHUB_STATE_COOKIE = "ai_assistant_github_state";
+const GITHUB_CONNECTION_COOKIE = "ai_assistant_github";
+const GITHUB_CALLBACK_URL = "https://ai-assistant-mgj3.onrender.com/api/extensions/github/callback";
+
+app.get("/api/extensions/github/status", requireAuth, (req, res) => {
+  const connection = openGithubConnection(req);
+  res.set("Cache-Control", "no-store");
+  res.json({
+    connected: Boolean(connection),
+    account: connection ? { login: connection.login, avatar: connection.avatar } : null
+  });
+});
+
+app.get("/api/extensions/github/connect", requireAuth, (req, res) => {
+  if (!process.env.GITHUB_CLIENT_ID || !process.env.GITHUB_CLIENT_SECRET || !process.env.SESSION_SECRET) {
+    return res.status(503).send("GitHub connection is not configured. Check the GitHub OAuth environment variables in Render.");
+  }
+  const state = crypto.randomBytes(32).toString("hex");
+  const signedState = signSession({ state, sub: req.user.sub, exp: Date.now() + 10 * 60 * 1000 });
+  res.cookie(GITHUB_STATE_COOKIE, signedState, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
+    path: "/api/extensions/github", maxAge: 10 * 60 * 1000
+  });
+  const params = new URLSearchParams({
+    client_id: process.env.GITHUB_CLIENT_ID,
+    redirect_uri: GITHUB_CALLBACK_URL,
+    state,
+    scope: "read:user"
+  });
+  return res.redirect("https://github.com/login/oauth/authorize?" + params.toString());
+});
+
+app.get("/api/extensions/github/callback", async (req, res) => {
+  const savedState = readSignedCookie(req, GITHUB_STATE_COOKIE);
+  res.clearCookie(GITHUB_STATE_COOKIE, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
+    path: "/api/extensions/github"
+  });
+  const user = readSession(req);
+  const code = String(req.query.code || "");
+  const returnedState = String(req.query.state || "");
+  if (req.query.error || !user || !savedState || savedState.sub !== user.sub ||
+      !returnedState || returnedState !== savedState.state || !code) {
+    return res.redirect("/?github=error");
+  }
+  if (!process.env.GITHUB_CLIENT_ID || !process.env.GITHUB_CLIENT_SECRET || !process.env.SESSION_SECRET) {
+    return res.redirect("/?github=setup");
+  }
+  try {
+    const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: { "Accept": "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: process.env.GITHUB_CLIENT_ID,
+        client_secret: process.env.GITHUB_CLIENT_SECRET,
+        code
+      }),
+      signal: AbortSignal.timeout(20_000)
+    });
+    const tokenData = await tokenResponse.json().catch(() => ({}));
+    if (!tokenResponse.ok || !tokenData.access_token) {
+      console.error("GitHub OAuth token exchange failed:", tokenData.error || tokenResponse.status);
+      return res.redirect("/?github=error");
+    }
+    const profileResponse = await fetch("https://api.github.com/user", {
+      headers: {
+        "Authorization": "Bearer " + tokenData.access_token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "AI-Assistant"
+      },
+      signal: AbortSignal.timeout(20_000)
+    });
+    const profile = await profileResponse.json().catch(() => ({}));
+    if (!profileResponse.ok || !profile.login || !profile.id) {
+      console.error("GitHub profile lookup failed:", profileResponse.status);
+      return res.redirect("/?github=error");
+    }
+    const connection = sealGithubConnection({
+      sub: user.sub,
+      token: tokenData.access_token,
+      login: String(profile.login).slice(0, 100),
+      avatar: String(profile.avatar_url || "").slice(0, 500),
+      expiresAt: tokenData.expires_in ? Date.now() + Number(tokenData.expires_in) * 1000 : null
+    });
+    res.cookie(GITHUB_CONNECTION_COOKIE, connection, {
+      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
+      path: "/api/extensions/github", maxAge: 30 * 24 * 60 * 60 * 1000
+    });
+    return res.redirect("/?github=connected");
+  } catch (error) {
+    console.error("GitHub OAuth callback failed:", error.message);
+    return res.redirect("/?github=error");
+  }
+});
+
+app.post("/api/extensions/github/disconnect", requireAuth, (req, res) => {
+  res.clearCookie(GITHUB_CONNECTION_COOKIE, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
+    path: "/api/extensions/github"
   });
   res.json({ success: true });
 });
