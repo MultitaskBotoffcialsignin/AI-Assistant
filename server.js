@@ -643,6 +643,69 @@ async function createGoogleSpreadsheet(connection, res, title) {
   if (!response.ok) { const error = new Error(data.error?.message || "Google Sheets create failed."); error.status = response.status; throw error; }
   return { spreadsheetId: data.spreadsheetId, title: data.properties?.title || title, url: data.spreadsheetUrl || ("https://docs.google.com/spreadsheets/d/" + encodeURIComponent(data.spreadsheetId) + "/edit") };
 }
+
+function extractGoogleSlidesText(presentation) {
+  return (presentation.slides || []).map((slide, index) => {
+    const parts = [];
+    for (const element of slide.pageElements || []) {
+      if (element.shape?.text?.textElements) parts.push(element.shape.text.textElements.map(item => item.textRun?.content || "").join(""));
+      if (element.table?.tableRows) for (const row of element.table.tableRows) for (const cell of row.tableCells || []) parts.push((cell.text?.textElements || []).map(item => item.textRun?.content || "").join(""));
+    }
+    return { number: index + 1, objectId: slide.objectId, text: parts.join("\n").trim() };
+  });
+}
+async function fetchGooglePresentation(connection, res, id) {
+  const token = await getWorkspaceAccessToken(connection, res);
+  const response = await fetch("https://slides.googleapis.com/v1/presentations/" + encodeURIComponent(id), { headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(20000) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error?.message || "Google Slides read failed."); error.status = response.status; throw error; }
+  return { presentationId: data.presentationId, title: data.title || "Untitled presentation", slides: extractGoogleSlidesText(data).slice(0, 100), url: "https://docs.google.com/presentation/d/" + encodeURIComponent(data.presentationId) + "/edit" };
+}
+async function createGooglePresentation(connection, res, title) {
+  const token = await getWorkspaceAccessToken(connection, res);
+  const response = await fetch("https://slides.googleapis.com/v1/presentations", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ title: String(title || "AI Assistant Presentation").slice(0, 150) }), signal: AbortSignal.timeout(20000) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error?.message || "Google Slides create failed."); error.status = response.status; throw error; }
+  return { presentationId: data.presentationId, title: data.title || title || "AI Assistant Presentation", url: "https://docs.google.com/presentation/d/" + encodeURIComponent(data.presentationId) + "/edit" };
+}
+function markdownToGoogleSlides(markdown) {
+  const lines = String(markdown || "").replaceAll("\\r\\n", "\\n").split("\\n");
+  const slides = [];
+  let current = null;
+  const startSlide = title => { if (current) slides.push(current); current = { title: String(title || "Slide").replace(/[*_`]/g, "").trim().slice(0, 120) || "Slide", body: [] }; };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || /^\\x60{3}/.test(line) || /^\\|(?:\\s*:?-{3,}:?\\s*\\|)+$/.test(line)) continue;
+    const heading = line.match(/^#{1,3}\\s+(.+)$/);
+    if (heading) { startSlide(heading[1]); continue; }
+    if (!current) startSlide("Overview");
+    current.body.push(line.replace(/^[-*+]\\s+/, "• ").replace(/^\\d+[.)]\\s+/, "• ").replace(/\\*\\*(.*?)\\*\\*/g, "$1").replace(/\\*(.*?)\\*/g, "$1").replace(/`([^`]+)`/g, "$1"));
+  }
+  if (current) slides.push(current);
+  return slides.slice(0, 20);
+}
+async function appendGoogleSlides(connection, res, id, markdown) {
+  const token = await getWorkspaceAccessToken(connection, res);
+  const slides = markdownToGoogleSlides(markdown);
+  if (!slides.length) throw new Error("There is no presentation content to add.");
+  const requests = [];
+  for (const slide of slides) {
+    const suffix = crypto.randomBytes(6).toString("hex");
+    const slideId = "slide_" + suffix, titleId = "title_" + suffix, bodyId = "body_" + suffix;
+    requests.push({ createSlide: { objectId: slideId, slideLayoutReference: { predefinedLayout: "BLANK" } } });
+    requests.push({ createShape: { objectId: titleId, shapeType: "TEXT_BOX", elementProperties: { pageObjectId: slideId, size: { width: { magnitude: 640, unit: "PT" }, height: { magnitude: 55, unit: "PT" } }, transform: { scaleX: 1, scaleY: 1, translateX: 40, translateY: 28, unit: "PT" } } } });
+    requests.push({ insertText: { objectId: titleId, text: slide.title } });
+    if (slide.body.length) {
+      requests.push({ createShape: { objectId: bodyId, shapeType: "TEXT_BOX", elementProperties: { pageObjectId: slideId, size: { width: { magnitude: 640, unit: "PT" }, height: { magnitude: 330, unit: "PT" } }, transform: { scaleX: 1, scaleY: 1, translateX: 48, translateY: 105, unit: "PT" } } } });
+      requests.push({ insertText: { objectId: bodyId, text: slide.body.join("\\n").slice(0, 6000) } });
+    }
+  }
+  const response = await fetch("https://slides.googleapis.com/v1/presentations/" + encodeURIComponent(id) + ":batchUpdate", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ requests }), signal: AbortSignal.timeout(30000) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error?.message || "Google Slides write failed."); error.status = response.status; throw error; }
+  return { slidesAdded: slides.length, url: "https://docs.google.com/presentation/d/" + encodeURIComponent(id) + "/edit" };
+}
+
 function extractGoogleDocText(contentItems, output = []) {
   for (const item of contentItems || []) {
     if (item.paragraph?.elements) {
