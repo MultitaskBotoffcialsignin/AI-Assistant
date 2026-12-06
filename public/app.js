@@ -506,7 +506,7 @@ async function sendMessage(text) {
   pendingAttachments = [];
   renderPendingAttachments();
   state.busy=true;activeChatController=new AbortController();setSendButtonWorking(true);$("welcome").style.display="none";
-  const attachmentLabel = attachments.length ? "\\n\\n📎 " + attachments.map(item => item.name).join(", ") : "";
+  const attachmentLabel = attachments.length ? "\n\n📎 " + attachments.map(item => item.name).join(", ") : "";
   state.messages.push({role:"user",content:prompt + attachmentLabel});addMessage("user",prompt + attachmentLabel);
   // Check safety before local commands or any AI request.
   try {
@@ -514,7 +514,7 @@ async function sendMessage(text) {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: prompt + attachments.filter(item => item.mimeType.startsWith("text/") || item.mimeType === "application/json").map(item => atob(item.data)).join("\\n") }),
+      body: JSON.stringify({ text: prompt }),
       signal: activeChatController.signal
     });
     const moderationData = await moderationResponse.json().catch(() => ({}));
