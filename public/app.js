@@ -18,7 +18,7 @@ function switchView(name) {
 function addMessage(role, content, isError = false) {
   const row = document.createElement("div"); row.className = "message " + role;
   const avatar = document.createElement("div"); avatar.className = "message-avatar"; avatar.textContent = role === "user" ? "U" : "✦";
-  const body = document.createElement("div"); body.className = "message-content" + (isError ? " message-error" : ""); body.textContent = content;
+  const body = document.createElement("div"); body.className = "message-content" + (isError ? " message-error" : ""); if (role === "assistant" && !isError) renderFormattedText(body, content); else body.textContent = content;
   row.append(avatar, body); $("messages").append(row); row.scrollIntoView({block:"nearest",behavior:"smooth"});
   return row;
 }
@@ -268,6 +268,68 @@ function shouldSearchWeb(prompt) {
   return /\b(search|look\s*up|find\s+(?:out\s+)?(?:about|information|details)|browse|web|internet|latest|current|today|yesterday|this\s+week|recent|news|price|weather|forecast|schedule|release\s+date|who\s+won|what\s+happened)\b/i.test(prompt);
 }
 
+
+function addInlineFormatting(parent, text) {
+  const pattern = /(\*\*[^*]+\*\*|\*[^*]+\*)/g;
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > last) parent.append(document.createTextNode(text.slice(last, match.index)));
+    const token = match[0];
+    const node = document.createElement(token.startsWith("**") ? "strong" : "em");
+    node.textContent = token.startsWith("**") ? token.slice(2, -2) : token.slice(1, -1);
+    parent.append(node);
+    last = match.index + token.length;
+  }
+  if (last < text.length) parent.append(document.createTextNode(text.slice(last)));
+}
+
+function renderFormattedText(container, rawText) {
+  container.replaceChildren();
+  const lines = String(rawText || "").replace(/\r\n?/g, "\n").split("\n");
+  let paragraph = [];
+  let list = null;
+  let listType = "";
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    const p = document.createElement("p");
+    addInlineFormatting(p, paragraph.join(" "));
+    container.append(p);
+    paragraph = [];
+  };
+  const closeList = () => { list = null; listType = ""; };
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) { flushParagraph(); closeList(); continue; }
+    const heading = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    if (heading) {
+      flushParagraph(); closeList();
+      const h = document.createElement(heading[1].length === 1 ? "h2" : "h3");
+      addInlineFormatting(h, heading[2]);
+      container.append(h);
+      continue;
+    }
+    const bullet = trimmed.match(/^[-*•]\s+(.+)$/);
+    const numbered = trimmed.match(/^\d+[.)]\s+(.+)$/);
+    if (bullet || numbered) {
+      flushParagraph();
+      const type = bullet ? "ul" : "ol";
+      if (!list || listType !== type) {
+        closeList();
+        list = document.createElement(type);
+        listType = type;
+        container.append(list);
+      }
+      const item = document.createElement("li");
+      addInlineFormatting(item, (bullet || numbered)[1]);
+      list.append(item);
+      continue;
+    }
+    closeList();
+    paragraph.push(trimmed);
+  }
+  flushParagraph();
+}
+
 function appendSearchSources(content, search) {
   if (!search?.performed) return;
   const queries = Array.isArray(search.queries) ? search.queries : [];
@@ -347,8 +409,9 @@ async function sendMessage(text) {
       }
     }
     content.replaceChildren();
-    const answer = document.createElement("span");
-    answer.textContent=data.reply;
+    const answer = document.createElement("div");
+    answer.className = "formatted-answer";
+    renderFormattedText(answer, data.reply);
     content.append(answer);
     appendSearchSources(content, search);
     state.messages.push({role:"assistant",content:data.reply});saveCurrentChat();
