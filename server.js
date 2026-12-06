@@ -1099,7 +1099,6 @@ app.post("/api/chat", requireAuth, async (req, res) => {
         }
       }
     }
-    const latestAssistantMessage = [...safeMessages].reverse().find(item => item.role === "assistant")?.content || "";
     // Ignore URL text when checking for a write instruction. A bare Docs link
     // contains "/edit" and "document", but must never trigger a document write.
     const asksToWriteDocument = Boolean(docUrlMatch) &&
