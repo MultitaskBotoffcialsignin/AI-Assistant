@@ -265,7 +265,7 @@ async function showActivity(row, icon, title, detail) {
 }
 
 function shouldSearchWeb(prompt) {
-  return /\\b(search|look\\s*up|find\\s+(?:out\\s+)?(?:about|information|details)|browse|web|internet|latest|current|today|yesterday|this\\s+week|recent|news|price|weather|forecast|schedule|release\\s+date|who\\s+won|what\\s+happened)\\b/i.test(prompt);
+  return /\b(search|look\s*up|find\s+(?:out\s+)?(?:about|information|details)|browse|web|internet|latest|current|today|yesterday|this\s+week|recent|news|price|weather|forecast|schedule|release\s+date|who\s+won|what\s+happened)\b/i.test(prompt);
 }
 
 function appendSearchSources(content, search) {
@@ -356,7 +356,10 @@ async function sendMessage(text) {
     const content = pending.querySelector(".message-content");
     content.replaceChildren();
     const errorText = document.createElement("span");
-    errorText.textContent=error.message;
+    const apiFailure = error instanceof TypeError || /failed to fetch|network|timed out|timeout/i.test(error.message);
+    errorText.textContent = apiFailure
+      ? `*API ${webSearch ? "Gemini / Google Search" : "Gemini"} did not respond. Please try again soon or contact mullenjeremiah123@gmail.com.*`
+      : error.message;
     content.append(errorText);
     content.classList.add("message-error");
     toast(error.message);
