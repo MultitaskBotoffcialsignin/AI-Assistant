@@ -109,6 +109,14 @@ function loadYouTubeIframeAPI() {
         },
         onStateChange: (event) => {
           if (event.data === YT.PlayerState.ENDED) playNextQueuedVideo();
+        },
+        onError: (event) => {
+          const unavailable = currentVideo?.title || "This video";
+          toast(`${unavailable} can't play in the embedded player. Trying the next queued song.`);
+          if (!playNextQueuedVideo()) {
+            $("trackTitle").textContent = "Video unavailable";
+            $("trackSubtitle").textContent = "Try another song";
+          }
         }
       }
     });
@@ -283,8 +291,6 @@ function playYouTubeVideo(video) {
   $("youtubeWatchLink").href = `https://www.youtube.com/watch?v=${video.videoId}`;
   if (ytPlayer && ytApiReady) {
     ytPlayer.loadVideoById(video.videoId);
-  } else {
-    $("ytFrame").src = `https://www.youtube.com/embed/${video.videoId}?autoplay=1&playsinline=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
   }
   $("miniPlayer").classList.remove("player-hidden");
   $("playerReopen").hidden = true;
