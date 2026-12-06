@@ -23,7 +23,7 @@ app.get("/api/health", (_req, res) => {
     app: "AI Assistant",
     aiConfigured: Boolean(process.env.AI_API_KEY),
     chatModel: process.env.AI_CHAT_MODEL || "gemini-3.5-flash-lite",
-    imageConfigured: Boolean(process.env.AI_API_KEY),
+    imageConfigured: Boolean(process.env.OPENAI_API_KEY),
     integrations: {
       youtubeMusic: process.env.YOUTUBE_API_KEY ? "search_ready" : "needs_api_key",
       amazonMusic: "not_configured"
@@ -148,33 +148,46 @@ app.get("/api/youtube/search", async (req, res) => {
 app.post("/api/images", async (req, res) => {
   const prompt = String(req.body?.prompt || "").trim().slice(0, 2000);
   if (!prompt) return res.status(400).json({ error: "Enter a description for the image." });
-  if (!process.env.AI_API_KEY) {
-    return res.status(503).json({ error: "Image generation is not configured yet. Add AI_API_KEY to your server environment." });
+
+  const openaiKey = process.env.OPENAI_API_KEY;
+  if (!openaiKey) {
+    return res.status(503).json({ error: "Image generation is not configured. Add OPENAI_API_KEY to the server environment." });
   }
+
   try {
-    const upstream = await fetch(`${API_BASE}/images/generations`, {
+    const model = process.env.IMAGE_MODEL || process.env.AI_IMAGE_MODEL || "gpt-image-2.6-flare";
+    const upstream = await fetch("https://api.openai.com/v1/images/generations", {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${process.env.AI_API_KEY}`,
+        "Authorization": `Bearer ${openaiKey}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: process.env.AI_IMAGE_MODEL || "gemini-3.5-flash-lite-image",
+        model,
         prompt,
+        n: 1,
         size: ["1024x1024", "1536x1024", "1024x1536"].includes(req.body?.size) ? req.body.size : "1024x1024"
       }),
       signal: AbortSignal.timeout(120_000)
     });
+
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
-      console.error("Gemini image provider error:", upstream.status, data.error?.message || data.message || "Unknown provider error");
-      return res.status(502).json({ error: "The image provider could not generate this image. Check model access and configuration." });
+      const providerMessage = data.error?.message || data.message || "Unknown provider error";
+      console.error("OpenAI image provider error:", upstream.status, providerMessage);
+      return res.status(502).json({
+        error: `OpenAI image generation failed (HTTP ${upstream.status}). Check the Render logs and confirm your API key has image-model access.`
+      });
     }
+
     const image = data.data?.[0];
-    if (!image?.b64_json && !image?.url) return res.status(502).json({ error: "The image provider returned no image." });
+    if (!image?.b64_json && !image?.url) {
+      console.error("OpenAI returned no image data:", JSON.stringify(data).slice(0, 1000));
+      return res.status(502).json({ error: "OpenAI returned no image. Please try another prompt." });
+    }
     res.json({ image: image.b64_json ? `data:image/png;base64,${image.b64_json}` : image.url });
   } catch (error) {
-    console.error("Image request failed:", error.message);
+    console.error("OpenAI image request failed:", error.message);
     res.status(504).json({ error: "Image generation timed out or could not connect. Please try again." });
   }
 });
