@@ -119,3 +119,24 @@ body.auth-locked{overflow:hidden}
 .extension-main .secondary-btn{margin-top:8px}
 
 .send-btn.stop-mode{background:#252b3b;border:1px solid #59647d;color:#fff;opacity:1}.send-btn.stop-mode:hover{background:#343d52}.send-btn .send-icon{display:inline-block;line-height:1;font-size:17px}.send-btn.stop-mode .send-icon{font-size:13px}
+
+
+/* Google Workspace extension cards and explicit connection approval dialog */
+.workspace-card{grid-column:1/-1}
+.workspace-service-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:15px}
+.workspace-connect{display:flex;align-items:center;gap:8px;min-width:0;padding:10px;border:1px solid #30394d;border-radius:9px;background:#0e1421;color:#dce4f8;font:500 11px var(--font);text-align:left;cursor:pointer}
+.workspace-connect:hover{border-color:#7187ff;background:#171e30}
+.workspace-connect span{font-size:16px}
+.workspace-note{display:block;margin-top:13px;color:#8995ad;font-size:10px;line-height:1.6}
+.connection-modal-backdrop{position:fixed;inset:0;z-index:1200;display:grid;place-items:center;padding:20px;background:#050711c9;backdrop-filter:blur(7px)}
+.connection-modal-backdrop[hidden]{display:none}
+.connection-modal{width:min(440px,100%);padding:28px;background:#131a2a;border:1px solid #465477;border-radius:18px;box-shadow:0 25px 90px #000b;text-align:center}
+.connection-modal-mark{width:45px;height:45px;margin:0 auto 17px;display:grid;place-items:center;border-radius:14px;background:linear-gradient(135deg,#7187ff,#a77aff);font-size:23px}
+.connection-modal h2{margin:9px 0 12px;font:600 21px var(--display);color:#f4f6fc}
+.connection-modal p{color:#a5afc4;font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+.connection-api-id{margin:16px 0;padding:12px;border:1px solid #34415f;border-radius:9px;background:#0b1120;color:#c5d1ff;font:600 11px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
+.connection-modal .connection-modal-note{font-size:10px;color:#8995ad}
+.connection-modal-actions{display:flex;gap:10px;margin-top:20px}
+.connection-modal-actions button{flex:1;cursor:pointer}
+.connection-modal-actions .secondary-btn{color:#d0d8eb}
+@media(max-width:760px){.workspace-service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.workspace-card{grid-column:auto}}
