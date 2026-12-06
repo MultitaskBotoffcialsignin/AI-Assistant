@@ -1031,6 +1031,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     const workspaceConnection = openWorkspaceConnection(req);
     let documentContext = "";
     let spreadsheetContext = "";
+    const sheetUrlMatch = [...safeMessages].reverse().filter(item => item.role === "user")
       .map(item => item.content.match(new RegExp("https?://docs\\.google\\.com/spreadsheets/d/([a-zA-Z0-9_-]+)", "i"))).find(Boolean);
     if (sheetUrlMatch) {
       if (!workspaceConnection || !workspaceConnection.services.includes("sheets")) {
