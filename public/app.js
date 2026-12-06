@@ -87,6 +87,8 @@ function playNextQueuedVideo() {
     return true;
   }
   currentVideo = null;
+  if (ytPlayer && ytApiReady) ytPlayer.stopVideo();
+  else sendYouTubePlayerCommand("stopVideo");
   $("trackTitle").textContent = "Queue finished";
   $("trackSubtitle").textContent = "Search YouTube to play something";
   return false;
