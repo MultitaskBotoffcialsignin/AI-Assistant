@@ -1051,7 +1051,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       new RegExp("\\b(?:google\\s+)?(?:sheet|spreadsheet)\\b", "i").test(latestUserInstruction);
     if (asksToCreateSheet) {
       if (!workspaceConnection || !workspaceConnection.services.includes("sheets")) return res.status(403).json({ error: "Connect Google Sheets in Extensions before creating a spreadsheet." });
-      const titleMatch = latestUserInstruction.match(new RegExp("\\b(?:called|named|titled)\\s+['\\"]?([^'\\"]{1,100})", "i"));
+      const titleMatch = latestUserInstruction.match(new RegExp("\\b(?:called|named|titled)\\s+(.{1,100})$", "i"));
       const title = titleMatch ? titleMatch[1].trim() : "AI Assistant Spreadsheet";
       try {
         const created = await createGoogleSpreadsheet(workspaceConnection, res, title);
