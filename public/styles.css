@@ -158,3 +158,10 @@ body.auth-locked{overflow:hidden}
 .attachment-chip button{border:0;background:transparent;color:#b7c2dc;font-size:15px;line-height:1;cursor:pointer}
 .composer textarea{min-width:0;flex:1}
 @media(max-width:520px){.attachment-menu{width:195px}.attachment-plus{width:32px;height:32px}}
+
+/* Voice mode controls */
+.voice-controls{display:flex;align-items:center;gap:6px;margin-left:auto;margin-right:8px}
+.voice-btn{width:33px;height:32px;display:grid;place-items:center;border:1px solid #30394d;border-radius:9px;background:#171e2d;color:#dce5ff;font-size:15px;cursor:pointer;transition:background .18s,border-color .18s}
+.voice-btn:hover{background:#252f47;border-color:#7187ff}
+.voice-btn.voice-active{background:#27345b;border-color:#7187ff;box-shadow:0 0 0 2px #7187ff22}
+@media(max-width:520px){.voice-controls{gap:4px;margin-right:5px}.voice-btn{width:30px;height:30px}}
