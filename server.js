@@ -583,9 +583,10 @@ async function fetchWorkspaceDriveFiles(connection, res) {
 }
 
 function markdownTableToSheetRows(markdown) {
-  const rows = String(markdown || "").split(/\r?\n/).map(line => line.trim()).filter(line => line.startsWith("|") && line.endsWith("|"))
-    .map(line => line.slice(1, -1).split("|").map(cell => cell.trim().replace(/\\\\\|/g, "|").replace(/<br\\s*\\/?\s*>/gi, " ")));
-  return rows.filter(row => !row.every(cell => /^:?-{3,}:?$/.test(cell)));
+  const rows = String(markdown || "").split("\n").map(line => line.trim())
+    .filter(line => line.startsWith("|") && line.endsWith("|"))
+    .map(line => line.slice(1, -1).split("|").map(cell => cell.trim().replaceAll("<br>", " ")));
+  return rows.filter(row => !row.every(cell => new RegExp("^:?-{3,}:?$").test(cell)));
 }
 async function fetchGoogleSpreadsheet(connection, res, spreadsheetId) {
   const token = await getWorkspaceAccessToken(connection, res);
@@ -1030,7 +1031,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     const workspaceConnection = openWorkspaceConnection(req);
     let documentContext = "";
     let spreadsheetContext = "";
-      .map(item => item.content.match(/https?:\/\/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/i)).find(Boolean);
+      .map(item => item.content.match(new RegExp("https?://docs\\.google\\.com/spreadsheets/d/([a-zA-Z0-9_-]+)", "i"))).find(Boolean);
     if (sheetUrlMatch) {
       if (!workspaceConnection || !workspaceConnection.services.includes("sheets")) {
         spreadsheetContext = "The user shared a Google Sheets link, but Google Sheets is not connected. Ask them to connect Google Sheets in Extensions.";
@@ -1044,10 +1045,10 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       }
     }
     const latestAssistantMessage = [...safeMessages].reverse().find(item => item.role === "assistant")?.content || "";
-    const latestUserInstruction = latestUserMessage.replace(/https?:\\/\\/\\S+/gi, " ").trim();
+    const latestUserInstruction = latestUserMessage.replace(new RegExp("https?://\\S+", "gi"), " ").trim();
     const asksToWriteSheet = Boolean(sheetUrlMatch) &&
-      /\\b(?:write|put|insert|paste|add|save|update|edit)\\b/i.test(latestUserInstruction) &&
-      /\\b(?:sheet|spreadsheet|google sheets|into it|in it|there)\\b/i.test(latestUserInstruction);
+      new RegExp("\\b(?:write|put|insert|paste|add|save|update|edit)\\b", "i").test(latestUserInstruction) &&
+      new RegExp("\\b(?:sheet|spreadsheet|google sheets|into it|in it|there)\\b", "i").test(latestUserInstruction);
     if (asksToWriteSheet) {
       if (!workspaceConnection || !workspaceConnection.services.includes("sheets")) return res.status(403).json({ error: "Connect Google Sheets in Extensions before writing to a spreadsheet." });
       const rows = markdownTableToSheetRows(latestAssistantMessage);
@@ -1086,9 +1087,9 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     const latestAssistantMessage = [...safeMessages].reverse().find(item => item.role === "assistant")?.content || "";
     // Ignore URL text when checking for a write instruction. A bare Docs link
     // contains "/edit" and "document", but must never trigger a document write.
-    const latestUserInstruction = latestUserMessage.replace(/https?:\/\/\S+/gi, " ").trim();
+    const latestUserInstruction = latestUserMessage.replace(new RegExp("https?://\\S+", "gi"), " ").trim();
     const asksToWriteDocument = Boolean(docUrlMatch) &&
-      /\b(?:write|put|insert|paste|add|save|update|edit)\b/i.test(latestUserInstruction) &&
+      new RegExp("\\b(?:write|put|insert|paste|add|save|update|edit)\\b", "i").test(latestUserInstruction) &&
       /\b(?:document|google doc|doc|into it|in it|there)\b/i.test(latestUserInstruction);
     if (asksToWriteDocument) {
       if (!workspaceConnection || !workspaceConnection.services.includes("docs")) {
