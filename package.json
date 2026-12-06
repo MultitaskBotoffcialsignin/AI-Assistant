@@ -17,6 +17,7 @@
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.0.0",
     "ask-sdk-core": "^2.14.0",
-    "ask-sdk-express-adapter": "^2.14.0"
+    "ask-sdk-express-adapter": "^2.14.0",
+    "google-auth-library": "^9.15.1"
   }
 }
