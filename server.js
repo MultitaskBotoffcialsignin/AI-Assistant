@@ -197,7 +197,7 @@ const alexaAdapter = new ExpressAdapter(alexaSkill, true, true);
 app.post("/api/alexa", ...alexaAdapter.getRequestHandlers());
 
 
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "24mb" }));
 
 function signSession(payload) {
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -1613,10 +1613,59 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       : "You are AI Assistant, a helpful, clear, and safe AI assistant.") +
       "\n\nCONNECTED EXTENSIONS CONTEXT:\n" + extensionContext + (driveContext ? "\n\n" + driveContext : "") + (documentContext ? "\n\n" + documentContext : "") + (spreadsheetContext ? "\n\n" + spreadsheetContext : "") + (slidesContext ? "\n\n" + slidesContext : "") + (gmailContext ? "\n\n" + gmailContext : "") + (formsContext ? "\n\n" + formsContext : "") + (calendarContext ? "\n\n" + calendarContext : "") + (tasksContext ? "\n\n" + tasksContext : "") + (asksToCreateForm ? "\n\nThe user wants a real Google Form. If enough information is present, produce a concise form plan and append exactly one machine-readable line: FORM_JSON: {\"title\":\"...\",\"questions\":[{\"title\":\"...\",\"type\":\"text|paragraph|multiple_choice|checkbox|dropdown\",\"options\":[\"...\"],\"required\":true}]}. Include at least one question. If the user did not specify a title, choose a sensible one. Choice questions need at least two options. Do not claim it was created." : "") + (asksToCreateCalendarEvent ? "\n\nThe user wants a real Google Calendar event. If title, start date/time, and end date/time are clear, append exactly one machine-readable line: CALENDAR_EVENT_JSON: {\"summary\":\"...\",\"description\":\"...\",\"start\":\"ISO-8601 date-time with offset\",\"end\":\"ISO-8601 date-time with offset\"}. If any required date or time is unclear, ask one concise clarification and do not output JSON. Never invent a date or time. Do not claim it was created." : "") + (asksToCreateTask ? "\n\nThe user wants a real Google Task. If the task title is clear, append exactly one machine-readable line: TASK_JSON: {\"title\":\"...\",\"notes\":\"...\",\"due\":\"optional ISO-8601 date-time\"}. If the title is unclear, ask one concise clarification. Never invent a due date. Do not claim it was created." : "") + (asksToDraftEmail ? "\n\nThe user explicitly requested an email draft. Produce only this format: To: recipient email (only if the user supplied one)\nSubject: concise subject\n\nBody: complete email body. Do not say the email was sent." : "") + ((asksToCreatePresentation || asksToAppendSlides) ? "\n\nThe user wants presentation content. Respond with a polished, presentation-ready outline using one Markdown heading (#) per slide and concise bullet points. Do not claim slides were saved; the server will add them only after Google confirms." : "");
 
+    const rawAttachments = Array.isArray(req.body.attachments) ? req.body.attachments : [];
+    if (rawAttachments.length > 5) return res.status(400).json({ error: "Attach up to 5 files per message." });
+    const allowedAttachmentTypes = new Set([
+      "image/jpeg", "image/png", "image/webp", "image/gif",
+      "video/mp4", "video/mpeg", "video/quicktime", "video/webm",
+      "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/ogg", "audio/aac", "audio/flac", "audio/mp4",
+      "application/pdf", "text/plain", "text/csv", "text/markdown", "application/json"
+    ]);
+    let attachmentBytes = 0;
+    const validatedAttachments = [];
+    for (const item of rawAttachments) {
+      const name = String(item?.name || "attachment").replace(/[\\/\\r\\n]/g, "_").slice(0, 160);
+      const mimeType = String(item?.mimeType || "").toLowerCase().slice(0, 100);
+      const data = String(item?.data || "");
+      if (!allowedAttachmentTypes.has(mimeType) || !/^[A-Za-z0-9+/]*={0,2}$/.test(data) || !data.length) {
+        return res.status(400).json({ error: "One of the attached file types is not supported." });
+      }
+      const bytes = Math.floor(data.length * 3 / 4);
+      attachmentBytes += bytes;
+      if (bytes > 10 * 1024 * 1024 || attachmentBytes > 18 * 1024 * 1024) {
+        return res.status(413).json({ error: "Attachments must be 10 MB or smaller each and 18 MB combined." });
+      }
+      validatedAttachments.push({ name, mimeType, data, bytes });
+    }
+    const textAttachments = validatedAttachments.filter(item => item.mimeType.startsWith("text/") || item.mimeType === "application/json");
+    const attachmentText = textAttachments.map(item => "\\n\\nATTACHED TEXT FILE — " + item.name + ":\\n" + Buffer.from(item.data, "base64").toString("utf8").slice(0, 50000)).join("").slice(0, 100000);
+    if (attachmentText) {
+      const attachmentModeration = classifyContent(attachmentText);
+      if (attachmentModeration.flagged) {
+        recordModerationFlag(attachmentModeration.category);
+        return res.status(400).json({ flagged: true, code: "CONTENT_FLAGGED", error: "Your text has been flagged by our systems." });
+      }
+    }
     const contents = safeMessages.map((item) => ({
       role: item.role === "assistant" ? "model" : "user",
       parts: [{ text: item.content }]
     }));
+    if (validatedAttachments.length) {
+      const userIndexes = contents.map((item, index) => item.role === "user" ? index : -1).filter(index => index >= 0);
+      const lastUserIndex = userIndexes[userIndexes.length - 1];
+      if (lastUserIndex !== undefined) {
+        const attachmentParts = [];
+        for (const item of validatedAttachments) {
+          if (item.mimeType.startsWith("text/") || item.mimeType === "application/json") {
+            attachmentParts.push({ text: "\\n\\nAttached file " + item.name + ":\\n" + Buffer.from(item.data, "base64").toString("utf8").slice(0, 50000) });
+          } else {
+            attachmentParts.push({ text: "Attached file: " + item.name });
+            attachmentParts.push({ inlineData: { mimeType: item.mimeType, data: item.data } });
+          }
+        }
+        contents[lastUserIndex].parts.push(...attachmentParts);
+      }
+    }
 
     const model = process.env.AI_CHAT_MODEL || "gemini-3.5-flash-lite";
     const upstream = await fetch(
