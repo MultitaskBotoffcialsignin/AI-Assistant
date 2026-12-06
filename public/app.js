@@ -530,6 +530,30 @@ function showAuthGate(show) {
   $("authGate").hidden = !show;
   document.body.classList.toggle("auth-locked", show);
 }
+function showLoginStatus(email) {
+  let status = $("loginStatus");
+  if (!status) {
+    status = document.createElement("div");
+    status.id = "loginStatus";
+    status.className = "login-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    document.body.append(status);
+  }
+  status.replaceChildren();
+  const spinner = document.createElement("span");
+  spinner.className = "login-spinner";
+  const message = document.createElement("strong");
+  message.textContent = `Logging into ${email}`;
+  status.append(spinner, message);
+  status.hidden = false;
+  document.body.classList.add("auth-locked");
+}
+function hideLoginStatus() {
+  const status = $("loginStatus");
+  if (status) status.hidden = true;
+  document.body.classList.remove("auth-locked");
+}
 function updateProfile(user) {
   signedInUser = user || null;
   const row = $("profileButton");
@@ -583,8 +607,15 @@ window.handleGoogleCredential = async (response) => {
     });
     const data = await result.json();
     if (!result.ok) throw new Error(data.error || "Google sign-in failed.");
-    updateProfile(data.user);
     showAuthGate(false);
+    showLoginStatus(data.user?.email || "your Google account");
+    const sessionResponse = await fetch("/api/me");
+    const sessionData = await sessionResponse.json();
+    if (!sessionResponse.ok || !sessionData.authenticated || !sessionData.user) {
+      throw new Error("Google authorized your account, but the website could not confirm your login session. Please try again.");
+    }
+    updateProfile(sessionData.user);
+    hideLoginStatus();
     toast("Signed in successfully.");
   } catch (error) {
     if (errorBox) errorBox.textContent = error.message;
