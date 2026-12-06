@@ -992,9 +992,12 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       }
     }
     const latestAssistantMessage = [...safeMessages].reverse().find(item => item.role === "assistant")?.content || "";
+    // Ignore URL text when checking for a write instruction. A bare Docs link
+    // contains "/edit" and "document", but must never trigger a document write.
+    const latestUserInstruction = latestUserMessage.replace(/https?:\/\/\S+/gi, " ").trim();
     const asksToWriteDocument = Boolean(docUrlMatch) &&
-      /\b(?:write|put|insert|paste|add|save|update|edit)\b/i.test(latestUserMessage) &&
-      /\b(?:document|google doc|doc|into it|in it|there)\b/i.test(latestUserMessage);
+      /\b(?:write|put|insert|paste|add|save|update|edit)\b/i.test(latestUserInstruction) &&
+      /\b(?:document|google doc|doc|into it|in it|there)\b/i.test(latestUserInstruction);
     if (asksToWriteDocument) {
       if (!workspaceConnection || !workspaceConnection.services.includes("docs")) {
         return res.status(403).json({ error: "Connect Google Docs in Extensions before writing to a document." });
