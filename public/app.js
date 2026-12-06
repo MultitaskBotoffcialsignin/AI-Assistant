@@ -374,6 +374,68 @@ function appendSearchSources(content, search) {
   }
 }
 
+
+const WORKSPACE_SERVICES = {
+  drive: { name: "Google Drive", id: "drive.file" },
+  docs: { name: "Google Docs", id: "documents" },
+  sheets: { name: "Google Sheets", id: "spreadsheets" },
+  slides: { name: "Google Slides", id: "presentations" },
+  forms: { name: "Google Forms", id: "forms.body" },
+  gmail: { name: "Gmail", id: "gmail.readonly gmail.compose" },
+  calendar: { name: "Google Calendar", id: "calendar.events" },
+  tasks: { name: "Google Tasks", id: "tasks" }
+};
+let pendingWorkspaceConnection = null;
+function showWorkspaceConnectionRequest(service) {
+  pendingWorkspaceConnection = service;
+  const modal = $("connectionModal");
+  if (!modal) return;
+  $("connectionModalTitle").textContent = "AI Assistant wants to connect";
+  $("connectionModalMessage").textContent = `AI Assistant wants to connect to ${service.id}|${service.name}`;
+  $("connectionApiId").textContent = service.id + " | " + service.name;
+  modal.hidden = false;
+  $("connectionAllow").focus();
+}
+function closeWorkspaceConnectionRequest() {
+  $("connectionModal").hidden = true;
+  pendingWorkspaceConnection = null;
+}
+function findWorkspaceConnectRequest(prompt) {
+  if (!/\\bconnect\\s+to\\b/i.test(prompt)) return null;
+  const text = prompt.toLowerCase();
+  for (const [key, service] of Object.entries(WORKSPACE_SERVICES)) {
+    const aliases = {
+      drive: /\\b(?:google\\s+)?drive\\b/,
+      docs: /\\b(?:google\\s+)?docs?(?:ument)?s?\\b/,
+      sheets: /\\b(?:google\\s+)?sheets?\\b/,
+      slides: /\\b(?:google\\s+)?slides?\\b/,
+      forms: /\\b(?:google\\s+)?forms?\\b/,
+      gmail: /\\b(?:google\\s+)?gmail\\b|\\bemail\\b/,
+      calendar: /\\b(?:google\\s+)?calendar\\b/,
+      tasks: /\\b(?:google\\s+)?tasks?\\b/
+    };
+    if (aliases[key].test(text)) return service;
+  }
+  return null;
+}
+document.querySelectorAll(".workspace-connect").forEach(button => {
+  button.addEventListener("click", () => showWorkspaceConnectionRequest({
+    name: button.dataset.workspaceService,
+    id: button.dataset.apiId
+  }));
+});
+$("connectionCancel")?.addEventListener("click", closeWorkspaceConnectionRequest);
+$("connectionModal")?.addEventListener("click", event => {
+  if (event.target.id === "connectionModal") closeWorkspaceConnectionRequest();
+});
+$("connectionAllow")?.addEventListener("click", () => {
+  const service = pendingWorkspaceConnection;
+  closeWorkspaceConnectionRequest();
+  if (!service) return;
+  toast(`${service.name} permission request approved locally. Google OAuth connection is not active yet.`);
+  addMessage("assistant", `You approved the request for ${service.name} (API: ${service.id}). The Google Workspace OAuth connection still needs to be configured before this service can access your account.`);
+});
+
 async function sendMessage(text) {
   const prompt=text.trim();if(!prompt||state.busy)return;
   state.busy=true;activeChatController=new AbortController();setSendButtonWorking(true);$("welcome").style.display="none";
@@ -407,6 +469,19 @@ async function sendMessage(text) {
       : "AI Assistant couldn't complete its safety check, so this message wasn't sent. Please try again.";
     addMessage("assistant", notice, true);
     if (error.name !== "AbortError") toast(notice);
+    state.busy = false;
+    activeChatController = null;
+    setSendButtonWorking(false);
+    $("chatInput").focus();
+    return;
+  }
+  const workspaceService = findWorkspaceConnectRequest(prompt);
+  if (workspaceService) {
+    showWorkspaceConnectionRequest(workspaceService);
+    const reply = `Connection request displayed for ${workspaceService.name}. No account access is granted until Google OAuth is configured and you authorize it.`;
+    addMessage("assistant", reply);
+    state.messages.push({ role: "assistant", content: reply });
+    saveCurrentChat();
     state.busy = false;
     activeChatController = null;
     setSendButtonWorking(false);
