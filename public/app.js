@@ -43,10 +43,86 @@ function newChat() {
   if (state.messages.length) saveCurrentChat();
   state.chatId=crypto.randomUUID();state.messages=[];$("messages").replaceChildren();$("welcome").style.display="block";$("chatInput").value="";switchView("chat");
 }
+let youtubeQueue = [];
+let youtubeQueueIndex = -1;
+
+async function findYouTubeVideos(query) {
+  const response = await fetch(`/api/youtube/search?q=${encodeURIComponent(query)}`);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "YouTube search failed.");
+  return data.items || [];
+}
+
+function sendYouTubePlayerCommand(func, args = []) {
+  const frame = $("ytFrame");
+  if (!frame?.contentWindow) return;
+  frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "https://www.youtube.com");
+}
+
+function parseMusicCommand(prompt) {
+  const text = prompt.trim().replace(/^(?:hey\\s+)?gemini[,:]?\\s*/i, "").trim();
+  const play = text.match(/^(?:please\\s+)?(?:play|listen to)\\s+(.+)$/i);
+  if (play) return { action: "play", query: play[1].replace(/^(?:the song|song|music)\\s+/i, "").trim() };
+  if (/^(?:please\\s+)?pause(?:\\s+(?:the\\s+)?music)?[.!]?$/i.test(text)) return { action: "pause" };
+  if (/^(?:please\\s+)?(?:resume|continue|unpause)(?:\\s+(?:the\\s+)?music)?[.!]?$/i.test(text)) return { action: "resume" };
+  if (/^(?:please\\s+)?(?:skip|next)(?:\\s+(?:song|track))?[.!]?$/i.test(text)) return { action: "skip" };
+  if (/^(?:please\\s+)?(?:replay|restart|play it again)(?:\\s+(?:the\\s+)?song)?[.!]?$/i.test(text)) return { action: "replay" };
+  if (/^(?:please\\s+)?(?:stop|stop playing)(?:\\s+(?:the\\s+)?music)?[.!]?$/i.test(text)) return { action: "stop" };
+  return null;
+}
+
+async function handleMusicCommand(command) {
+  if (command.action === "play") {
+    if (!command.query) throw new Error("Tell me which song to play.");
+    const results = await findYouTubeVideos(command.query);
+    if (!results.length) throw new Error("I couldn't find an embeddable YouTube video for that search.");
+    youtubeQueue = results;
+    youtubeQueueIndex = 0;
+    playYouTubeVideo(youtubeQueue[0]);
+    return `Playing ${youtubeQueue[0].title} by ${youtubeQueue[0].channelTitle} from YouTube.`;
+  }
+  if (command.action === "pause") { sendYouTubePlayerCommand("pauseVideo"); return "Paused the YouTube video."; }
+  if (command.action === "resume") { sendYouTubePlayerCommand("playVideo"); return "Resumed the YouTube video."; }
+  if (command.action === "skip") {
+    if (!youtubeQueue.length) throw new Error("Play a song first, then I can skip to the next search result.");
+    youtubeQueueIndex = (youtubeQueueIndex + 1) % youtubeQueue.length;
+    playYouTubeVideo(youtubeQueue[youtubeQueueIndex]);
+    return `Skipped to ${youtubeQueue[youtubeQueueIndex].title}.`;
+  }
+  if (command.action === "replay") {
+    sendYouTubePlayerCommand("seekTo", [0, true]);
+    sendYouTubePlayerCommand("playVideo");
+    return "Restarted the current YouTube video.";
+  }
+  if (command.action === "stop") {
+    sendYouTubePlayerCommand("stopVideo");
+    $("trackTitle").textContent = "Playback stopped";
+    $("trackSubtitle").textContent = "Search YouTube to play something";
+    return "Stopped YouTube playback.";
+  }
+  return "I couldn't understand that music command.";
+}
+
 async function sendMessage(text) {
   const prompt=text.trim();if(!prompt||state.busy)return;
   state.busy=true;$("sendButton").disabled=true;$("welcome").style.display="none";
   state.messages.push({role:"user",content:prompt});addMessage("user",prompt);
+  const musicCommand = parseMusicCommand(prompt);
+  if (musicCommand) {
+    const pending = addMessage("assistant", "Working on your music request…");
+    try {
+      const reply = await handleMusicCommand(musicCommand);
+      pending.querySelector(".message-content").textContent = reply;
+      state.messages.push({role:"assistant",content:reply});saveCurrentChat();
+    } catch(error) {
+      pending.querySelector(".message-content").textContent = error.message;
+      pending.querySelector(".message-content").classList.add("message-error");
+      state.messages.pop();toast(error.message);
+    } finally {
+      state.busy=false;$("sendButton").disabled=false;$("chatInput").focus();
+    }
+    return;
+  }
   const pending=addMessage("assistant","Thinking…");
   try {
     const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages})});
@@ -56,7 +132,8 @@ async function sendMessage(text) {
   } catch(error) {
     pending.querySelector(".message-content").textContent=error.message;
     pending.querySelector(".message-content").classList.add("message-error");
-    state.messages.pop();toast(error.message);
+    toast(error.message);
+    state.messages.pop();
   } finally {state.busy=false;$("sendButton").disabled=false;$("chatInput").focus();}
 }
 $("chatForm").addEventListener("submit",e=>{e.preventDefault();const input=$("chatInput");const text=input.value;input.value="";sendMessage(text);});
@@ -141,7 +218,7 @@ function playYouTubeVideo(video) {
   $("trackTitle").textContent = video.title;
   $("trackSubtitle").textContent = video.channelTitle;
   $("youtubeWatchLink").href = `https://www.youtube.com/watch?v=${video.videoId}`;
-  $("ytFrame").src = `https://www.youtube.com/embed/${video.videoId}?autoplay=1&playsinline=1&rel=0`;
+  $("ytFrame").src = `https://www.youtube.com/embed/${video.videoId}?autoplay=1&playsinline=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
   $("miniPlayer").classList.remove("player-hidden");
   $("playerReopen").hidden = true;
 }
