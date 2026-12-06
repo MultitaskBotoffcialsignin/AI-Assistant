@@ -440,17 +440,81 @@ $("connectionAllow")?.addEventListener("click", () => {
   window.location.href = `/api/workspace/connect/${encodeURIComponent(service.key)}`;
 });
 
+let pendingAttachments = [];
+const attachmentMimeByExtension = {
+  jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", webp:"image/webp", gif:"image/gif",
+  mp4:"video/mp4", mpeg:"video/mpeg", mov:"video/quicktime", webm:"video/webm",
+  mp3:"audio/mpeg", wav:"audio/wav", ogg:"audio/ogg", aac:"audio/aac", flac:"audio/flac", m4a:"audio/mp4",
+  pdf:"application/pdf", txt:"text/plain", csv:"text/csv", md:"text/markdown", json:"application/json"
+};
+function renderPendingAttachments() {
+  const container = $("pendingAttachments");
+  if (!container) return;
+  container.replaceChildren();
+  pendingAttachments.forEach((file, index) => {
+    const chip = document.createElement("span");
+    chip.className = "attachment-chip";
+    const label = document.createElement("span");
+    label.textContent = file.name;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", "Remove " + file.name);
+    remove.onclick = () => { pendingAttachments.splice(index, 1); renderPendingAttachments(); };
+    chip.append(label, remove);
+    container.append(chip);
+  });
+}
+function readAttachment(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      resolve({ name: file.name, mimeType: file.type, data: result.split(",")[1] || "" });
+    };
+    reader.onerror = () => reject(new Error("Could not read " + file.name + "."));
+    reader.readAsDataURL(file);
+  });
+}
+async function addSelectedAttachments(files) {
+  const chosen = Array.from(files || []);
+  if (pendingAttachments.length + chosen.length > 5) { toast("Attach up to 5 files per message."); return; }
+  let total = pendingAttachments.reduce((sum, item) => sum + item.size, 0);
+  for (const file of chosen) {
+    if (file.size > 10 * 1024 * 1024 || total + file.size > 18 * 1024 * 1024) {
+      toast("Attachments must be 10 MB or smaller each and 18 MB combined."); continue;
+    }
+    const extension = file.name.split(".").pop().toLowerCase();
+    const mimeType = file.type || attachmentMimeByExtension[extension] || "";
+    if (!Object.values(attachmentMimeByExtension).includes(mimeType)) {
+      toast("That file type isn't supported. Try an image, video, audio file, PDF, TXT, CSV, Markdown, or JSON."); continue;
+    }
+    try {
+      const attachment = await readAttachment(file);
+      attachment.mimeType = mimeType;
+      attachment.size = file.size;
+      pendingAttachments.push(attachment);
+      total += file.size;
+    } catch (error) { toast(error.message); }
+  }
+  renderPendingAttachments();
+}
 async function sendMessage(text) {
-  const prompt=text.trim();if(!prompt||state.busy)return;
+  const prompt=text.trim();
+  const attachments = pendingAttachments.slice();
+  if((!prompt && !attachments.length)||state.busy)return;
+  pendingAttachments = [];
+  renderPendingAttachments();
   state.busy=true;activeChatController=new AbortController();setSendButtonWorking(true);$("welcome").style.display="none";
-  state.messages.push({role:"user",content:prompt});addMessage("user",prompt);
+  const attachmentLabel = attachments.length ? "\\n\\n📎 " + attachments.map(item => item.name).join(", ") : "";
+  state.messages.push({role:"user",content:prompt + attachmentLabel});addMessage("user",prompt + attachmentLabel);
   // Check safety before local commands or any AI request.
   try {
     const moderationResponse = await fetch("/api/moderation/check", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: prompt }),
+      body: JSON.stringify({ text: prompt + attachments.filter(item => item.mimeType.startsWith("text/") || item.mimeType === "application/json").map(item => atob(item.data)).join("\\n") }),
       signal: activeChatController.signal
     });
     const moderationData = await moderationResponse.json().catch(() => ({}));
@@ -513,7 +577,7 @@ async function sendMessage(text) {
   const activity = (icon, title, detail) => showActivity(pending, icon, title, detail);
   try {
     if (webSearch) await activity("search", "Searching for " + prompt, "Searching the web with Tavily...");
-    const response=await fetch("/api/chat",{method:"POST",credentials:"same-origin",cache:"no-store",signal:activeChatController.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages,webSearch})});
+    const response=await fetch("/api/chat",{method:"POST",credentials:"same-origin",cache:"no-store",signal:activeChatController.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages,webSearch,attachments})});
     const data=await response.json();
     if(!response.ok) {
       if (data.flagged || data.code === "CONTENT_FLAGGED") {
@@ -568,6 +632,26 @@ async function sendMessage(text) {
 }
 $("sendButton").addEventListener("click", e => { if (state.busy) { e.preventDefault(); e.stopPropagation(); activeChatController?.abort(); } });
 $("chatForm").addEventListener("submit",e=>{e.preventDefault();const input=$("chatInput");const text=input.value;input.value="";sendMessage(text);});
+$("attachmentPlus").addEventListener("click", () => { $("attachmentMenu").hidden = !$("attachmentMenu").hidden; });
+document.querySelectorAll("[data-attachment-kind]").forEach(button => button.addEventListener("click", () => {
+  const kind = button.dataset.attachmentKind;
+  const accepts = {
+    image: "image/jpeg,image/png,image/webp,image/gif",
+    video: "video/mp4,video/mpeg,video/quicktime,video/webm",
+    audio: "audio/mpeg,audio/wav,audio/ogg,audio/aac,audio/flac,audio/mp4",
+    file: "application/pdf,text/plain,text/csv,text/markdown,application/json"
+  };
+  $("attachmentInput").accept = accepts[kind] || "";
+  $("attachmentInput").click();
+  $("attachmentMenu").hidden = true;
+}));
+$("attachmentInput").addEventListener("change", async event => {
+  await addSelectedAttachments(event.target.files);
+  event.target.value = "";
+});
+document.addEventListener("click", event => {
+  if (!event.target.closest(".attachment-menu-wrap")) $("attachmentMenu").hidden = true;
+});
 $("chatInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chatForm").requestSubmit();}});
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
 document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{switchView("chat");$("chatInput").value=b.dataset.prompt;$("chatInput").focus();}));
