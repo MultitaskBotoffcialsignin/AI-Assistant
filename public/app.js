@@ -418,7 +418,7 @@ async function sendMessage(text) {
   const activity = (icon, title, detail) => showActivity(pending, icon, title, detail);
   try {
     if (webSearch) await activity("search", "Searching for " + prompt, "Searching the web with Tavily...");
-    const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages,webSearch})});
+    const response=await fetch("/api/chat",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages,webSearch})});
     const data=await response.json();
     if(!response.ok) {
       const apiName = webSearch ? "Tavily Search / Gemini API" : "Gemini API";
@@ -709,7 +709,7 @@ async function loadGithubStatus() {
   stateLabel.textContent = "Checking connection…";
   button.disabled = true;
   try {
-    const response = await fetch("/api/extensions/github/status", { credentials: "same-origin", cache: "no-store" });
+    const response = await fetch("/api/extensions/github/status", { method: "GET", credentials: "same-origin", cache: "no-store" });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Could not check GitHub connection.");
     if (data.connected && data.account) {
@@ -740,13 +740,17 @@ $("githubConnectButton")?.addEventListener("click", async () => {
   if (button.dataset.connected === "true") {
     button.disabled = true;
     try {
+      button.textContent = "Disconnecting…";
       const response = await fetch("/api/extensions/github/disconnect", {
-        method: "POST", credentials: "same-origin"
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json" }, body: "{}"
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Could not disconnect GitHub.");
-      toast("GitHub disconnected.");
+      if (!response.ok || data.connected !== false) throw new Error(data.error || "Could not disconnect GitHub.");
+      button.dataset.connected = "false";
       await loadGithubStatus();
+      if (button.dataset.connected === "true") throw new Error("GitHub still appears connected. Refresh the page and try again.");
+      toast("GitHub disconnected.");
     } catch (error) {
       toast(error.message);
       button.disabled = false;
