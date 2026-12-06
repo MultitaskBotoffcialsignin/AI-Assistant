@@ -669,17 +669,17 @@ async function createGooglePresentation(connection, res, title) {
   return { presentationId: data.presentationId, title: data.title || title || "AI Assistant Presentation", url: "https://docs.google.com/presentation/d/" + encodeURIComponent(data.presentationId) + "/edit" };
 }
 function markdownToGoogleSlides(markdown) {
-  const lines = String(markdown || "").replaceAll("\\r\\n", "\\n").split("\\n");
+  const lines = String(markdown || "").replaceAll("\r\n", "\n").split("\n");
   const slides = [];
   let current = null;
   const startSlide = title => { if (current) slides.push(current); current = { title: String(title || "Slide").replace(/[*_`]/g, "").trim().slice(0, 120) || "Slide", body: [] }; };
   for (const raw of lines) {
     const line = raw.trim();
-    if (!line || /^\\x60{3}/.test(line) || /^\\|(?:\\s*:?-{3,}:?\\s*\\|)+$/.test(line)) continue;
-    const heading = line.match(/^#{1,3}\\s+(.+)$/);
+    if (!line || /^\x60{3}/.test(line) || /^\|(?:\s*:?-{3,}:?\s*\|)+$/.test(line)) continue;
+    const heading = line.match(/^#{1,3}\s+(.+)$/);
     if (heading) { startSlide(heading[1]); continue; }
     if (!current) startSlide("Overview");
-    current.body.push(line.replace(/^[-*+]\\s+/, "• ").replace(/^\\d+[.)]\\s+/, "• ").replace(/\\*\\*(.*?)\\*\\*/g, "$1").replace(/\\*(.*?)\\*/g, "$1").replace(/`([^`]+)`/g, "$1"));
+    current.body.push(line.replace(/^[-*+]\s+/, "• ").replace(/^\d+[.)]\s+/, "• ").replace(/\*\*(.*?)\*\*/g, "$1").replace(/\*(.*?)\*/g, "$1").replace(/`([^`]+)`/g, "$1"));
   }
   if (current) slides.push(current);
   return slides.slice(0, 20);
@@ -905,6 +905,32 @@ app.post("/api/workspace/docs/:documentId/write", requireAuth, async (req, res) 
       error: "Google Docs could not save the changes. Check the document permissions and reconnect Google Docs if needed."
     });
   }
+});
+
+
+app.post("/api/workspace/slides/create", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req); res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("slides")) return res.status(403).json({ error: "Connect Google Slides in Extensions first.", code: "SLIDES_NOT_CONNECTED" });
+  try { return res.json({ success: true, ...await createGooglePresentation(connection, res, req.body?.title || "AI Assistant Presentation") }); }
+  catch (error) { console.error("Google Slides create failed:", error.status || "", error.message); return res.status(502).json({ error: "Could not create the Google Slides presentation. Reconnect Google Slides and try again." }); }
+});
+app.get("/api/workspace/slides/:presentationId", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req); res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("slides")) return res.status(403).json({ error: "Connect Google Slides in Extensions first.", code: "SLIDES_NOT_CONNECTED" });
+  const id = String(req.params.presentationId || "").trim();
+  if (!/^[a-zA-Z0-9_-]{10,200}$/.test(id)) return res.status(400).json({ error: "That Google Slides presentation ID is not valid." });
+  try { return res.json(await fetchGooglePresentation(connection, res, id)); }
+  catch (error) { console.error("Google Slides read failed:", error.status || "", error.message); return res.status(502).json({ error: "Could not read that presentation. Check sharing permissions and reconnect Google Slides if needed." }); }
+});
+app.post("/api/workspace/slides/:presentationId/append", requireAuth, async (req, res) => {
+  const connection = openWorkspaceConnection(req); res.set("Cache-Control", "no-store");
+  if (!connection || !connection.services.includes("slides")) return res.status(403).json({ error: "Connect Google Slides in Extensions first.", code: "SLIDES_NOT_CONNECTED" });
+  const id = String(req.params.presentationId || "").trim();
+  const content = String(req.body?.content || "").slice(0, 24000);
+  if (!/^[a-zA-Z0-9_-]{10,200}$/.test(id)) return res.status(400).json({ error: "That Google Slides presentation ID is not valid." });
+  if (!content.trim()) return res.status(400).json({ error: "There is no content to add to the presentation." });
+  try { return res.json({ success: true, ...await appendGoogleSlides(connection, res, id, content) }); }
+  catch (error) { console.error("Google Slides append failed:", error.status || "", error.message); return res.status(502).json({ error: "Google Slides did not confirm the new slides. Check edit access and reconnect Google Slides if needed." }); }
 });
 
 app.get("/api/workspace/status", requireAuth, (req, res) => {
