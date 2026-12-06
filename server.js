@@ -6,7 +6,7 @@ const path = require("path");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const API_BASE = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
+const API_BASE = (process.env.AI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai/").replace(/\/$/, "");
 
 app.disable("x-powered-by");
 app.use(helmet({ contentSecurityPolicy: false }));
@@ -19,7 +19,7 @@ app.get("/api/health", (_req, res) => {
     status: "ok",
     app: "AI Assistant",
     aiConfigured: Boolean(process.env.AI_API_KEY),
-    chatModel: process.env.AI_CHAT_MODEL || "gpt-4.1-mini",
+    chatModel: process.env.AI_CHAT_MODEL || "gemini-2.5-flash",
     imageConfigured: Boolean(process.env.AI_API_KEY),
     integrations: {
       youtubeMusic: "not_configured",
