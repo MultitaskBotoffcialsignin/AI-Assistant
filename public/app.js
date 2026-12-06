@@ -878,9 +878,20 @@ function handleGithubRedirect() {
   loadGithubStatus();
 }
 
+function handleWorkspaceRedirect() {
+  const params = new URLSearchParams(window.location.search);
+  const result = params.get("workspace");
+  if (!result) return;
+  if (result === "connected") toast("Google Workspace service connected successfully.");
+  else if (result === "setup") toast("Workspace connection needs Google OAuth credentials in Render.");
+  else toast("Google Workspace connection was not completed. Check Google OAuth settings and try again.");
+  params.delete("workspace");
+  const query = params.toString();
+  history.replaceState({}, "", window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+}
 async function checkHealth(){
   try{const r=await fetch("/api/health");const d=await r.json();$("systemStatus").textContent=d.aiConfigured?"AI ready":"AI setup needed";}
   catch{$("systemStatus").textContent="Server unavailable";}
 }
 try{state.chats=JSON.parse(sessionStorage.getItem("ai-assistant-chats")||"[]");}catch{state.chats=[];}
-updateHistory();checkHealth();checkAuthentication();handleGithubRedirect();
+updateHistory();checkHealth();checkAuthentication();handleGithubRedirect();handleWorkspaceRedirect();
