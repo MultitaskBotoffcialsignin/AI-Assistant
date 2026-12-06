@@ -222,7 +222,7 @@ function playYouTubeVideo(video) {
   $("miniPlayer").classList.remove("player-hidden");
   $("playerReopen").hidden = true;
 }
-\n$("playerClose").onclick=()=>{
+$("playerClose").onclick=()=>{
   $("miniPlayer").classList.add("player-hidden");
   $("playerReopen").hidden=false;
 };
