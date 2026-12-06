@@ -264,6 +264,42 @@ async function showActivity(row, icon, title, detail) {
   await new Promise(resolve => setTimeout(resolve, 900));
 }
 
+function shouldSearchWeb(prompt) {
+  return /\\b(search|look\\s*up|find\\s+(?:out\\s+)?(?:about|information|details)|browse|web|internet|latest|current|today|yesterday|this\\s+week|recent|news|price|weather|forecast|schedule|release\\s+date|who\\s+won|what\\s+happened)\\b/i.test(prompt);
+}
+
+function appendSearchSources(content, search) {
+  if (!search?.performed) return;
+  const queries = Array.isArray(search.queries) ? search.queries : [];
+  const sources = Array.isArray(search.sources) ? search.sources : [];
+  if (queries.length) {
+    const note = document.createElement("small");
+    note.className = "search-query-note";
+    note.textContent = "Google Search suggestions: " + queries.join(" • ");
+    content.append(note);
+  }
+  if (sources.length) {
+    const list = document.createElement("div");
+    list.className = "grounding-sources";
+    const heading = document.createElement("strong");
+    heading.textContent = "Sources";
+    list.append(heading);
+    sources.slice(0, 6).forEach(source => {
+      try {
+        const url = new URL(source.url);
+        if (!["http:", "https:"].includes(url.protocol)) return;
+        const link = document.createElement("a");
+        link.href = url.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = source.title || url.hostname;
+        list.append(link);
+      } catch {}
+    });
+    content.append(list);
+  }
+}
+
 async function sendMessage(text) {
   const prompt=text.trim();if(!prompt||state.busy)return;
   state.busy=true;$("sendButton").disabled=true;$("welcome").style.display="none";
@@ -284,18 +320,48 @@ async function sendMessage(text) {
     }
     return;
   }
-  const pending=addMessage("assistant","Thinking…");
+  const webSearch = shouldSearchWeb(prompt);
+  const pending=addMessage("assistant", webSearch ? "" : "Thinking…");
+  const activity = (icon, title, detail) => showActivity(pending, icon, title, detail);
   try {
-    const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages})});
-    const data=await response.json();if(!response.ok)throw new Error(data.error||"The request failed.");
-    pending.querySelector(".message-content").textContent=data.reply;
+    if (webSearch) await activity("search", "Searching for " + prompt, "Sending your request to Gemini with Google Search...");
+    const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:state.messages,webSearch})});
+    const data=await response.json();
+    if(!response.ok) {
+      const apiName = webSearch ? "Gemini / Google Search API" : "Gemini API";
+      throw new Error(`*API ${apiName} did not respond. Please try again soon or contact mullenjeremiah123@gmail.com.*`);
+    }
+    const content = pending.querySelector(".message-content");
+    content.replaceChildren();
+    const search = data.search || {};
+    if (webSearch) {
+      if (search.performed && search.sources?.length) {
+        for (const source of search.sources.slice(0, 3)) {
+          let host = "website";
+          try { host = new URL(source.url).hostname; } catch {}
+          await activity("globe", "Reviewing website", source.title || host);
+        }
+        await activity("check-circle", "Search found!", `Found ${search.sources.length} source(s).`);
+      } else {
+        await activity("x-circle", "Search not found", "No usable web sources were returned.");
+      }
+    }
+    content.replaceChildren();
+    const answer = document.createElement("span");
+    answer.textContent=data.reply;
+    content.append(answer);
+    appendSearchSources(content, search);
     state.messages.push({role:"assistant",content:data.reply});saveCurrentChat();
   } catch(error) {
-    pending.querySelector(".message-content").textContent=error.message;
-    pending.querySelector(".message-content").classList.add("message-error");
+    const content = pending.querySelector(".message-content");
+    content.replaceChildren();
+    const errorText = document.createElement("span");
+    errorText.textContent=error.message;
+    content.append(errorText);
+    content.classList.add("message-error");
     toast(error.message);
     state.messages.pop();
-  } finally {state.busy=false;$("sendButton").disabled=false;$("chatInput").focus();}
+  } finally {state.busy=false; $("sendButton").disabled=false; $("chatInput").focus();}
 }
 $("chatForm").addEventListener("submit",e=>{e.preventDefault();const input=$("chatInput");const text=input.value;input.value="";sendMessage(text);});
 $("chatInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chatForm").requestSubmit();}});
