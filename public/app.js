@@ -214,6 +214,7 @@ function showActivity(row, icon, title, detail) {
   const symbol = document.createElement("span");
   symbol.className = "activity-icon";
   symbol.textContent = ({globe:"🌐",search:"🔎","check-circle":"✓",music:"🎵","x-circle":"✕"})[icon] || "•";
+  if (icon !== "check-circle" && icon !== "x-circle") symbol.classList.add("icon-working");
   const words = document.createElement("span");
   words.className = "activity-words";
   const name = document.createElement("strong");
@@ -223,6 +224,15 @@ function showActivity(row, icon, title, detail) {
   words.append(name, description);
   step.append(symbol, words);
   panel.append(step);
+  let progress = panel.querySelector(".activity-progress");
+  if (!progress) {
+    progress = document.createElement("div");
+    progress.className = "activity-progress";
+    const fill = document.createElement("span");
+    progress.append(fill);
+    panel.insertBefore(progress, panel.children[1] || null);
+  }
+  progress.classList.add("is-running");
   row.scrollIntoView({block:"nearest",behavior:"smooth"});
 }
 
