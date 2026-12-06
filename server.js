@@ -604,8 +604,8 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       ? `GitHub extension connection status: CONNECTED. Connected GitHub username: @${githubConnection.login}. Do not claim to have read repository files unless their contents are explicitly included in the context.`
       : "GitHub extension connection status: NOT CONNECTED. Do not claim the user's GitHub account is connected.";
 
-    const asksForRepositories = /\\b(github|git hub|repository|repositories|repos)\\b/i.test(latestUserMessage) &&
-      /\\b(list|show|see|find|search|which|what|my|all|repositories|repos)\\b/i.test(latestUserMessage);
+    const asksForRepositories = /\b(github|git hub|repository|repositories|repos)\b/i.test(latestUserMessage) &&
+      /\b(list|show|see|find|search|which|what|my|all|repositories|repos)\b/i.test(latestUserMessage);
     if (githubConnection && asksForRepositories) {
       try {
         const repositories = await fetchGithubRepositories(githubConnection);
@@ -618,9 +618,9 @@ app.post("/api/chat", requireAuth, async (req, res) => {
           url: repo.html_url
         }));
         extensionContext += repositories.length
-          ? "\\n\\nLIVE GITHUB REPOSITORIES (fetched from GitHub for this request):\\n" + repoLines.join("\\n") +
-            "\\nTotal returned: " + repositories.length + ". The list is limited to the 100 most recently updated repositories."
-          : "\\n\\nGitHub successfully returned an empty repository list for this account.";
+          ? "\n\nLIVE GITHUB REPOSITORIES (fetched from GitHub for this request):\n" + repoLines.join("\n") +
+            "\nTotal returned: " + repositories.length + ". The list is limited to the 100 most recently updated repositories."
+          : "\n\nGitHub successfully returned an empty repository list for this account.";
       } catch (error) {
         console.error("GitHub repository listing failed:", error.status || "", error.message);
         if (error.status === 401 || error.status === 403) {
