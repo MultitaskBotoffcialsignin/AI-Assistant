@@ -606,47 +606,55 @@ function extractGoogleDocTabsText(tabs, output = []) {
   }
   return output.join("\n");
 }
-function markdownToGoogleDocText(markdown) {
-  return String(markdown || "")
-    .replace(/
-/g, "\n")
-    .replace(/^\s*```[^\n]*\n([\s\S]*?)\n```\s*$/gm, "$1")
-    .replace(/^\s*#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "• ")
-    .replace(/\*\*(.*?)\*\*/g, "$1")
-    .replace(/__(.*?)__/g, "$1")
-    .replace(/\*(.*?)\*/g, "$1")
-    .replace(/_(.*?)_/g, "$1")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, "$1 ($2)")
-    .replace(/^\s*---+\s*$/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+function markdownToGoogleDocContent(markdown) {
+  const lines = String(markdown || "").replaceAll("\r\n", "\n").split("\n");
+  const output = [];
+  const headings = [];
+  for (const originalLine of lines) {
+    if (/^\s*```/.test(originalLine)) continue;
+    let line = originalLine;
+    const heading = line.match(/^\s*(#{1,6})\s+(.+)$/);
+    if (heading) {
+      headings.push({ lineIndex: output.length, level: Math.min(heading[1].length, 3) });
+      line = heading[2];
+    } else {
+      line = line.replace(/^\s*[-*+]\s+/, "• ");
+    }
+    line = line.replace(/\*\*(.*?)\*\*/g, "$1").replace(/__(.*?)__/g, "$1").replace(/\*(.*?)\*/g, "$1").replace(/_(.*?)_/g, "$1").replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, "$1 ($2)");
+    if (/^\s*---+\s*$/.test(line)) line = "";
+    output.push(line);
+  }
+  return { text: output.join("\n").replace(/\n{3,}/g, "\n\n").trim(), headings };
 }
 async function writeGoogleDocument(connection, res, documentId, markdown) {
   const accessToken = await getWorkspaceAccessToken(connection, res);
   const document = await fetchGoogleDocument(connection, res, documentId);
-  const text = markdownToGoogleDocText(markdown);
+  const converted = markdownToGoogleDocContent(markdown);
+  const text = converted.text;
   if (!text) throw new Error("There is no content to write to the Google Doc.");
   const endIndex = Number(document.endIndex || 1);
   const insertIndex = Math.max(1, endIndex - 1);
-  const insertText = (endIndex > 1 ? "\n\n" : "") + text + "\n";
+  const prefix = endIndex > 1 ? "\n\n" : "";
+  const insertedText = prefix + text + "\n";
+  const requests = [{ insertText: { location: { index: insertIndex }, text: insertedText } }];
+  let characterOffset = prefix.length;
+  const lineOffsets = [];
+  for (const line of text.split("\n")) { lineOffsets.push(characterOffset); characterOffset += line.length + 1; }
+  const textLines = text.split("\n");
+  for (const heading of converted.headings) {
+    const line = textLines[heading.lineIndex] || "";
+    if (!line) continue;
+    const startIndex = insertIndex + lineOffsets[heading.lineIndex];
+    requests.push({ updateParagraphStyle: { range: { startIndex, endIndex: startIndex + line.length + 1 }, paragraphStyle: { namedStyleType: "HEADING_" + heading.level }, fields: "namedStyleType" } });
+  }
   const response = await fetch("https://docs.googleapis.com/v1/documents/" + encodeURIComponent(documentId) + ":batchUpdate", {
     method: "POST",
-    headers: {
-      Authorization: "Bearer " + accessToken,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      requests: [{ insertText: { location: { index: insertIndex }, text: insertText } }]
-    }),
+    headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ requests }),
     signal: AbortSignal.timeout(20_000)
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(data.error?.message || "Google Docs write request failed.");
-    error.status = response.status;
-    throw error;
-  }
+  if (!response.ok) { const error = new Error(data.error?.message || "Google Docs write request failed."); error.status = response.status; throw error; }
   return { title: document.title, url: document.url, insertedCharacters: text.length };
 }
 async function fetchGoogleDocument(connection, res, documentId) {
