@@ -14,6 +14,7 @@ function switchView(name) {
   document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === name));
   $("pageName").textContent = ({chat:"AI Chat",images:"Image Studio",music:"Music",extensions:"Extensions"})[name];
   $("sidebar").classList.remove("open");
+  if (name === "extensions") loadGithubStatus();
 }
 function addMessage(role, content, isError = false) {
   const row = document.createElement("div"); row.className = "message " + role;
@@ -669,9 +670,77 @@ async function signOut() {
   }
 }
 
+
+async function loadGithubStatus() {
+  const stateLabel = $("githubState");
+  const button = $("githubConnectButton");
+  const description = $("githubDescription");
+  if (!stateLabel || !button) return;
+  stateLabel.textContent = "Checking connection…";
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/extensions/github/status", { credentials: "same-origin", cache: "no-store" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not check GitHub connection.");
+    if (data.connected && data.account) {
+      stateLabel.textContent = "Connected as @" + data.account.login;
+      stateLabel.className = "integration-state connected";
+      description.textContent = "Your GitHub account is securely connected. You can disconnect it at any time.";
+      button.textContent = "Disconnect GitHub";
+      button.dataset.connected = "true";
+    } else {
+      stateLabel.textContent = "Not connected";
+      stateLabel.className = "integration-state";
+      description.textContent = "Connect GitHub to let AI Assistant securely identify your account.";
+      button.textContent = "Connect GitHub";
+      button.dataset.connected = "false";
+    }
+  } catch (error) {
+    stateLabel.textContent = "Connection status unavailable";
+    stateLabel.className = "integration-state";
+    description.textContent = error.message;
+    button.textContent = "Try again";
+    button.dataset.connected = "false";
+  } finally {
+    button.disabled = false;
+  }
+}
+$("githubConnectButton")?.addEventListener("click", async () => {
+  const button = $("githubConnectButton");
+  if (button.dataset.connected === "true") {
+    button.disabled = true;
+    try {
+      const response = await fetch("/api/extensions/github/disconnect", {
+        method: "POST", credentials: "same-origin"
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not disconnect GitHub.");
+      toast("GitHub disconnected.");
+      await loadGithubStatus();
+    } catch (error) {
+      toast(error.message);
+      button.disabled = false;
+    }
+    return;
+  }
+  window.location.assign("/api/extensions/github/connect");
+});
+function handleGithubRedirect() {
+  const params = new URLSearchParams(window.location.search);
+  const result = params.get("github");
+  if (!result) return;
+  if (result === "connected") toast("GitHub connected successfully.");
+  else if (result === "setup") toast("GitHub connection needs server configuration.");
+  else toast("GitHub connection was not completed. Please try again.");
+  params.delete("github");
+  const query = params.toString();
+  history.replaceState({}, "", window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+  loadGithubStatus();
+}
+
 async function checkHealth(){
   try{const r=await fetch("/api/health");const d=await r.json();$("systemStatus").textContent=d.aiConfigured?"AI ready":"AI setup needed";}
   catch{$("systemStatus").textContent="Server unavailable";}
 }
 try{state.chats=JSON.parse(sessionStorage.getItem("ai-assistant-chats")||"[]");}catch{state.chats=[];}
-updateHistory();checkHealth();checkAuthentication();
+updateHistory();checkHealth();checkAuthentication();handleGithubRedirect();
