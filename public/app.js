@@ -339,7 +339,7 @@ async function sendMessage(text) {
         for (const source of search.sources.slice(0, 3)) {
           let host = "website";
           try { host = new URL(source.url).hostname; } catch {}
-          await activity("globe", "Reviewing website", source.title || host);
+          await activity("globe", "Found website", source.title || host);
         }
         await activity("check-circle", "Search found!", `Found ${search.sources.length} source(s).`);
       } else {
@@ -358,11 +358,12 @@ async function sendMessage(text) {
     const errorText = document.createElement("span");
     const apiFailure = error instanceof TypeError || /failed to fetch|network|timed out|timeout/i.test(error.message);
     errorText.textContent = apiFailure
-      ? `*API ${webSearch ? "Gemini / Google Search" : "Gemini"} did not respond. Please try again soon or contact mullenjeremiah123@gmail.com.*`
+      ? `API ${webSearch ? "Gemini / Google Search" : "Gemini"} did not respond. Please try again soon or contact mullenjeremiah123@gmail.com.`
       : error.message;
+    if (apiFailure) errorText.style.fontStyle = "italic";
     content.append(errorText);
     content.classList.add("message-error");
-    toast(error.message);
+    toast(errorText.textContent);
     state.messages.pop();
   } finally {state.busy=false; $("sendButton").disabled=false; $("chatInput").focus();}
 }
