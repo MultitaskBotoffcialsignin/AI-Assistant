@@ -1610,7 +1610,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     const systemText = (webSearchRequested
       ? "You are AI Assistant, a helpful, clear, and safe AI assistant. The user asked for a web search. Answer using the supplied live web search results only for current factual claims. Synthesize the sources in your own words, mention uncertainty or conflicting information, and never invent facts or sources. If the results do not answer the question, say so. The source URLs will be displayed separately by the website.\n\nLIVE WEB SEARCH RESULTS:\n" + sourceContext
       : "You are AI Assistant, a helpful, clear, and safe AI assistant.") +
-      "\n\nCONNECTED EXTENSIONS CONTEXT:\n" + extensionContext + (driveContext ? "\n\n" + driveContext : "") + (documentContext ? "\n\n" + documentContext : "") + (spreadsheetContext ? "\n\n" + spreadsheetContext : "") + (slidesContext ? "\n\n" + slidesContext : "") + (gmailContext ? "\n\n" + gmailContext : "") + (formsContext ? "\n\n" + formsContext : "") + (calendarContext ? "\n\n" + calendarContext : "") + (tasksContext ? "\n\n" + tasksContext : "") + (asksToDraftEmail ? "\n\nThe user explicitly requested an email draft. Produce only this format: To: recipient email (only if the user supplied one)\nSubject: concise subject\n\nBody: complete email body. Do not say the email was sent." : "") + ((asksToCreatePresentation || asksToAppendSlides) ? "\n\nThe user wants presentation content. Respond with a polished, presentation-ready outline using one Markdown heading (#) per slide and concise bullet points. Do not claim slides were saved; the server will add them only after Google confirms." : "");
+      "\n\nCONNECTED EXTENSIONS CONTEXT:\n" + extensionContext + (driveContext ? "\n\n" + driveContext : "") + (documentContext ? "\n\n" + documentContext : "") + (spreadsheetContext ? "\n\n" + spreadsheetContext : "") + (slidesContext ? "\n\n" + slidesContext : "") + (gmailContext ? "\n\n" + gmailContext : "") + (formsContext ? "\n\n" + formsContext : "") + (calendarContext ? "\n\n" + calendarContext : "") + (tasksContext ? "\n\n" + tasksContext : "") + (asksToCreateForm ? "\n\nThe user wants a real Google Form. If enough information is present, produce a concise form plan and append exactly one machine-readable line: FORM_JSON: {\"title\":\"...\",\"questions\":[{\"title\":\"...\",\"type\":\"text|paragraph|multiple_choice|checkbox|dropdown\",\"options\":[\"...\"],\"required\":true}]}. Include at least one question. If the user did not specify a title, choose a sensible one. Choice questions need at least two options. Do not claim it was created." : "") + (asksToCreateCalendarEvent ? "\n\nThe user wants a real Google Calendar event. If title, start date/time, and end date/time are clear, append exactly one machine-readable line: CALENDAR_EVENT_JSON: {\"summary\":\"...\",\"description\":\"...\",\"start\":\"ISO-8601 date-time with offset\",\"end\":\"ISO-8601 date-time with offset\"}. If any required date or time is unclear, ask one concise clarification and do not output JSON. Never invent a date or time. Do not claim it was created." : "") + (asksToCreateTask ? "\n\nThe user wants a real Google Task. If the task title is clear, append exactly one machine-readable line: TASK_JSON: {\"title\":\"...\",\"notes\":\"...\",\"due\":\"optional ISO-8601 date-time\"}. If the title is unclear, ask one concise clarification. Never invent a due date. Do not claim it was created." : "") + (asksToDraftEmail ? "\n\nThe user explicitly requested an email draft. Produce only this format: To: recipient email (only if the user supplied one)\nSubject: concise subject\n\nBody: complete email body. Do not say the email was sent." : "") + ((asksToCreatePresentation || asksToAppendSlides) ? "\n\nThe user wants presentation content. Respond with a polished, presentation-ready outline using one Markdown heading (#) per slide and concise bullet points. Do not claim slides were saved; the server will add them only after Google confirms." : "");
 
     const contents = safeMessages.map((item) => ({
       role: item.role === "assistant" ? "model" : "user",
@@ -1650,6 +1650,39 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     if (!reply) {
       console.error("Gemini returned no text:", JSON.stringify(data.promptFeedback || data.candidates?.[0] || {}));
       return res.status(502).json({ error: "Gemini returned no text. Try a different message." });
+    }
+    if (asksToCreateForm) {
+      if (!workspaceConnection || !workspaceConnection.services.includes("forms")) return res.status(403).json({ error: "Connect Google Forms in Extensions before creating a form." });
+      const match = reply.match(/FORM_JSON:\s*(\{[\s\S]*\})\s*$/);
+      if (match) {
+        try {
+          const spec = JSON.parse(match[1]);
+          const created = await createGoogleForm(workspaceConnection, res, spec.title, spec.questions);
+          return res.json({ reply: "Created your Google Form: [" + created.title + "](" + created.editUrl + ")." + (created.responderUri ? " [Open the form](" + created.responderUri + ")." : ""), formCreate: { success: true, ...created }, search: { requested: false, performed: false, queries: [], sources: [] } });
+        } catch (error) { console.error("Google Forms chat create failed:", error.status || "", error.message); return res.status(502).json({ error: "Google Forms did not confirm creation. Check the form details and reconnect Forms." }); }
+      }
+    }
+    if (asksToCreateCalendarEvent) {
+      if (!workspaceConnection || !workspaceConnection.services.includes("calendar")) return res.status(403).json({ error: "Connect Google Calendar in Extensions before creating an event." });
+      const match = reply.match(/CALENDAR_EVENT_JSON:\s*(\{[\s\S]*\})\s*$/);
+      if (match) {
+        try {
+          const spec = JSON.parse(match[1]);
+          const created = await createGoogleCalendarEvent(workspaceConnection, res, spec);
+          return res.json({ reply: "Created your Google Calendar event: **" + created.summary + "**. [View event](" + created.htmlLink + ").", calendarEvent: { success: true, ...created }, search: { requested: false, performed: false, queries: [], sources: [] } });
+        } catch (error) { console.error("Google Calendar chat create failed:", error.status || "", error.message); return res.status(502).json({ error: "Google Calendar did not confirm the event. Check its date and time and try again." }); }
+      }
+    }
+    if (asksToCreateTask) {
+      if (!workspaceConnection || !workspaceConnection.services.includes("tasks")) return res.status(403).json({ error: "Connect Google Tasks in Extensions before creating a task." });
+      const match = reply.match(/TASK_JSON:\s*(\{[\s\S]*\})\s*$/);
+      if (match) {
+        try {
+          const spec = JSON.parse(match[1]);
+          const created = await createGoogleTask(workspaceConnection, res, spec.title, spec.notes, spec.due);
+          return res.json({ reply: "Created your Google Task: **" + created.title + "** in " + created.taskList + ".", taskCreate: { success: true, ...created }, search: { requested: false, performed: false, queries: [], sources: [] } });
+        } catch (error) { console.error("Google Tasks chat create failed:", error.status || "", error.message); return res.status(502).json({ error: "Google Tasks did not confirm the task. Check the title and try again." }); }
+      }
     }
     if (asksToDraftEmail) {
       if (!workspaceConnection || !workspaceConnection.services.includes("gmail")) {
