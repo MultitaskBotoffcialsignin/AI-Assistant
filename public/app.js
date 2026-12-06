@@ -17,6 +17,64 @@ function toast(message) {
   const el = $("toast"); el.textContent = message; el.classList.add("show");
   clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove("show"), 2800);
 }
+let speechRecognition = null;
+let isListeningForSpeech = false;
+let voiceRepliesEnabled = false;
+function updateVoiceButtons() {
+  const mic = $("voiceInputButton");
+  const speaker = $("voiceOutputButton");
+  if (mic) {
+    mic.classList.toggle("voice-active", isListeningForSpeech);
+    mic.setAttribute("aria-label", isListeningForSpeech ? "Stop voice input" : "Start voice input");
+    mic.title = isListeningForSpeech ? "Stop listening" : "Speak your message";
+  }
+  if (speaker) {
+    speaker.classList.toggle("voice-active", voiceRepliesEnabled);
+    speaker.setAttribute("aria-label", voiceRepliesEnabled ? "Disable spoken replies" : "Enable spoken replies");
+    speaker.title = voiceRepliesEnabled ? "Turn off spoken replies" : "Turn on spoken replies";
+    speaker.textContent = voiceRepliesEnabled ? "🔊" : "🔈";
+  }
+}
+function startVoiceInput() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    toast("Voice input isn't supported in this browser. Try the latest Chrome.");
+    return;
+  }
+  if (isListeningForSpeech) {
+    speechRecognition?.stop();
+    return;
+  }
+  speechRecognition = new SpeechRecognition();
+  speechRecognition.lang = navigator.language || "en-US";
+  speechRecognition.continuous = false;
+  speechRecognition.interimResults = true;
+  speechRecognition.onstart = () => { isListeningForSpeech = true; updateVoiceButtons(); toast("Listening… speak now."); };
+  speechRecognition.onresult = event => {
+    let transcript = "";
+    for (let i = 0; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+    $("chatInput").value = transcript;
+    $("chatInput").focus();
+  };
+  speechRecognition.onerror = event => {
+    if (event.error === "not-allowed" || event.error === "service-not-allowed") toast("Microphone access was blocked. Allow microphone access in your browser settings.");
+    else if (event.error !== "no-speech" && event.error !== "aborted") toast("Voice input couldn't start. Please try again.");
+  };
+  speechRecognition.onend = () => { isListeningForSpeech = false; updateVoiceButtons(); };
+  try { speechRecognition.start(); }
+  catch { toast("Voice input is already starting. Please try again."); }
+}
+function speakAssistantReply(text) {
+  if (!voiceRepliesEnabled || !("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const plainText = String(text || "").replace(/https?:\/\/\S+/g, "link").replace(/[*_#>]/g, "").slice(0, 12000);
+  if (!plainText.trim()) return;
+  const utterance = new SpeechSynthesisUtterance(plainText);
+  utterance.lang = navigator.language || "en-US";
+  utterance.rate = 1;
+  window.speechSynthesis.speak(utterance);
+}
+
 function switchView(name) {
   if (!views[name]) return;
   state.activeView = name;
@@ -608,6 +666,7 @@ async function sendMessage(text) {
     renderFormattedText(answer, data.reply);
     content.append(answer);
     appendSearchSources(content, search);
+    speakAssistantReply(data.reply);
     state.messages.push({role:"assistant",content:data.reply});saveCurrentChat();
   } catch(error) {
     if (error.name === "AbortError") {
@@ -632,6 +691,16 @@ async function sendMessage(text) {
   } finally {state.busy=false;activeChatController=null;setSendButtonWorking(false);$("chatInput").focus();}
 }
 $("sendButton").addEventListener("click", e => { if (state.busy) { e.preventDefault(); e.stopPropagation(); activeChatController?.abort(); } });
+$("voiceInputButton").addEventListener("click", startVoiceInput);
+$("voiceOutputButton").addEventListener("click", () => {
+  if (!("speechSynthesis" in window)) { toast("Spoken replies aren't supported in this browser."); return; }
+  voiceRepliesEnabled = !voiceRepliesEnabled;
+  if (!voiceRepliesEnabled) window.speechSynthesis.cancel();
+  updateVoiceButtons();
+  toast(voiceRepliesEnabled ? "Spoken replies enabled." : "Spoken replies disabled.");
+});
+updateVoiceButtons();
+
 $("chatForm").addEventListener("submit",e=>{e.preventDefault();const input=$("chatInput");const text=input.value;input.value="";sendMessage(text);});
 $("attachmentPlus").addEventListener("click", () => { $("attachmentMenu").hidden = !$("attachmentMenu").hidden; });
 document.querySelectorAll("[data-attachment-kind]").forEach(button => button.addEventListener("click", () => {
