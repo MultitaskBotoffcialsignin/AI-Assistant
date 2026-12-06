@@ -3,12 +3,17 @@ const express = require("express");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const path = require("path");
+const crypto = require("crypto");
+const { OAuth2Client } = require("google-auth-library");
 const Alexa = require("ask-sdk-core");
 const { ExpressAdapter } = require("ask-sdk-express-adapter");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const googleTokenClient = new OAuth2Client();
+const SESSION_COOKIE = "ai_assistant_session";
+const SESSION_DAYS = 7;
 const ALEXA_SKILL_ID = process.env.ALEXA_SKILL_ID || "amzn1.ask.skill.9d0b4559-a0a9-4bc8-861c-102a6eeaba05";
 
 app.disable("x-powered-by");
@@ -187,7 +192,89 @@ const alexaAdapter = new ExpressAdapter(alexaSkill, true, true);
 // the exact raw request body, including Alexa's signature and timestamp.
 app.post("/api/alexa", ...alexaAdapter.getRequestHandlers());
 
+
 app.use(express.json({ limit: "1mb" }));
+
+function signSession(payload) {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const signature = crypto.createHmac("sha256", process.env.SESSION_SECRET).update(encoded).digest("base64url");
+  return encoded + "." + signature;
+}
+function readSession(req) {
+  if (!process.env.SESSION_SECRET) return null;
+  const cookies = String(req.headers.cookie || "").split(";").map(v => v.trim());
+  const entry = cookies.find(v => v.startsWith(SESSION_COOKIE + "="));
+  if (!entry) return null;
+  const token = decodeURIComponent(entry.slice(SESSION_COOKIE.length + 1));
+  const [encoded, signature] = token.split(".");
+  if (!encoded || !signature) return null;
+  const expected = crypto.createHmac("sha256", process.env.SESSION_SECRET).update(encoded).digest();
+  let actual;
+  try { actual = Buffer.from(signature, "base64url"); } catch { return null; }
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    if (!payload.exp || payload.exp < Date.now()) return null;
+    return payload;
+  } catch { return null; }
+}
+function requireAuth(req, res, next) {
+  const user = readSession(req);
+  if (!user) return res.status(401).json({ error: "Please sign in with Google to continue.", code: "AUTH_REQUIRED" });
+  req.user = user;
+  next();
+}
+
+app.get("/api/auth/config", (_req, res) => {
+  res.json({ clientId: process.env.GOOGLE_CLIENT_ID || "" });
+});
+app.get("/api/me", (req, res) => {
+  const user = readSession(req);
+  res.json({ authenticated: Boolean(user), user: user ? { name: user.name, email: user.email, picture: user.picture } : null });
+});
+app.post("/api/auth/google", async (req, res) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId || !process.env.SESSION_SECRET) {
+    return res.status(503).json({ error: "Google sign-in is not configured on the server yet." });
+  }
+  const credential = String(req.body?.credential || "");
+  if (!credential || credential.length > 10000) return res.status(400).json({ error: "Google did not provide a valid sign-in token." });
+  try {
+    const ticket = await googleTokenClient.verifyIdToken({ idToken: credential, audience: clientId });
+    const profile = ticket.getPayload();
+    if (!profile?.sub || !profile.email || profile.email_verified !== true) {
+      return res.status(401).json({ error: "Google account verification failed. Please try again." });
+    }
+    const session = signSession({
+      sub: profile.sub,
+      name: String(profile.name || profile.email).slice(0, 120),
+      email: String(profile.email).slice(0, 254),
+      picture: String(profile.picture || "").slice(0, 1000),
+      exp: Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000
+    });
+    res.cookie(SESSION_COOKIE, session, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000
+    });
+    return res.json({ success: true, user: { name: profile.name || profile.email, email: profile.email, picture: profile.picture || "" } });
+  } catch (error) {
+    console.error("Google sign-in verification failed:", error.message);
+    return res.status(401).json({ error: "Google could not verify this sign-in. Please try again." });
+  }
+});
+app.post("/api/auth/logout", (_req, res) => {
+  res.clearCookie(SESSION_COOKIE, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/"
+  });
+  res.json({ success: true });
+});
+
 app.use(express.static(path.join(__dirname, "public")));
 
 app.get("/api/health", (_req, res) => {
@@ -205,7 +292,7 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
-app.post("/api/chat", async (req, res) => {
+app.post("/api/chat", requireAuth, async (req, res) => {
   const messages = req.body && req.body.messages;
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 40) {
     return res.status(400).json({ error: "Send between 1 and 40 chat messages." });
@@ -332,7 +419,7 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
-app.get("/api/youtube/search", async (req, res) => {
+app.get("/api/youtube/search", requireAuth, async (req, res) => {
   const query = String(req.query.q || "").trim().slice(0, 100);
   if (query.length < 2) {
     return res.status(400).json({ error: "Enter at least 2 characters to search YouTube." });
