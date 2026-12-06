@@ -588,6 +588,31 @@ function markdownTableToSheetRows(markdown) {
     .map(line => line.slice(1, -1).split("|").map(cell => cell.trim().replaceAll("<br>", " ")));
   return rows.filter(row => !row.every(cell => new RegExp("^:?-{3,}:?$").test(cell)));
 }
+function parseDirectSheetCellWrite(instruction) {
+  const text = String(instruction || "").replace(new RegExp("https?://\\S+", "gi"), " ").trim();
+  let match = text.match(/\\b(?:put|write|set|change|update)\\s+["']?([^"'\\n]+?)["']?\\s+(?:in|into|at)\\s+(?:cell\\s*)?([A-Z]{1,3}\\s*\\d+)\\b/i);
+  if (match) return { cell: match[2].replace(/\\s+/g, "").toUpperCase(), value: match[1].trim() };
+  match = text.match(/\\b(?:cell\\s*)?([A-Z]{1,3}\\s*\\d+)\\s*(?:to|=|as)\\s*["']?([^"'\\n]+?)["']?\\s*$/i);
+  if (match) return { cell: match[1].replace(/\\s+/g, "").toUpperCase(), value: match[2].trim() };
+  // Natural phrasing such as "put A on 1" means place the value A in cell A1.
+  match = text.match(/\\b(?:put|write|set|change|update)\\s+([A-Z])\\s+(?:on|in|at)\\s+(?:row\\s*)?(\\d+)\\b/i);
+  if (match) return { cell: match[1].toUpperCase() + match[2], value: match[1].toUpperCase() };
+  return null;
+}
+function makeRandomSheetValues(instruction) {
+  const text = String(instruction || "");
+  const rowsMatch = text.match(/\\b(\\d{1,3})\\s+rows?\\b/i);
+  const columnsMatch = text.match(/\\b(\\d{1,2})\\s+columns?\\b/i);
+  const betweenMatch = text.match(/\\bbetween\\s+(-?\\d+)\\s+and\\s+(-?\\d+)\\b/i);
+  const rowCount = Math.max(1, Math.min(100, Number(rowsMatch?.[1] || 10)));
+  const columnCount = Math.max(1, Math.min(26, Number(columnsMatch?.[1] || 5)));
+  let min = Number(betweenMatch?.[1] || 1);
+  let max = Number(betweenMatch?.[2] || 100);
+  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || max < min || max - min > 1_000_000) { min = 1; max = 100; }
+  return Array.from({ length: rowCount }, () =>
+    Array.from({ length: columnCount }, () => crypto.randomInt(min, max + 1))
+  );
+}
 async function fetchGoogleSpreadsheet(connection, res, spreadsheetId) {
   const token = await getWorkspaceAccessToken(connection, res);
   const response = await fetch("https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(spreadsheetId) + "?includeGridData=false", { headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(20000) });
@@ -1062,21 +1087,48 @@ app.post("/api/chat", requireAuth, async (req, res) => {
         return res.status(502).json({ error: "I couldn't create the Google Sheet. Reconnect Google Sheets and try again." });
       }
     }
-    const asksToWriteSheet = Boolean(sheetUrlMatch) &&
-      new RegExp("\\b(?:write|put|insert|paste|add|save|update|edit)\\b", "i").test(latestUserInstruction) &&
-      new RegExp("\\b(?:sheet|spreadsheet|google sheets|into it|in it|there)\\b", "i").test(latestUserInstruction);
-    if (asksToWriteSheet) {
+    const sheetWriteIntent = /\\b(?:write|put|insert|paste|add|save|update|edit|make|generate|create)\\b/i.test(latestUserInstruction) ||
+      /\\b(?:random\\s+numbers?|numbers?\\s+random)\\b/i.test(latestUserInstruction);
+    if (sheetUrlMatch && sheetWriteIntent) {
       if (!workspaceConnection || !workspaceConnection.services.includes("sheets")) return res.status(403).json({ error: "Connect Google Sheets in Extensions before writing to a spreadsheet." });
-      const rows = markdownTableToSheetRows(latestAssistantMessage);
-      if (!rows.length) return res.status(400).json({ error: "I couldn't find a table in my previous response. Ask me to format the information as a table first, then tell me to write it into the Sheet." });
       try {
         const sheet = await fetchGoogleSpreadsheet(workspaceConnection, res, sheetUrlMatch[1]);
         const tab = sheet.sheets[0]?.title || "Sheet1";
-        const result = await writeGoogleSheetValues(workspaceConnection, res, sheetUrlMatch[1], "'" + tab.replace(/'/g, "''") + "'!A1", rows);
-        return res.json({ reply: "Successfully added " + result.updatedRows + " rows to your Google Sheet: [" + sheet.title + "](" + sheet.url + "). Refresh the spreadsheet to see the changes.", sheetWrite: { success: true, url: sheet.url, ...result }, search: { requested: false, performed: false, queries: [], sources: [] } });
+        const escapedTab = "'" + tab.replace(/'/g, "''") + "'";
+        const randomRequest = /\\b(?:random\\s+numbers?|numbers?\\s+random)\\b/i.test(latestUserInstruction);
+        const cellWrite = parseDirectSheetCellWrite(latestUserInstruction);
+        let range;
+        let values;
+        let actionDescription;
+        if (randomRequest) {
+          values = makeRandomSheetValues(latestUserInstruction);
+          const lastColumn = String.fromCharCode(64 + values[0].length);
+          range = escapedTab + "!A1:" + lastColumn + values.length;
+          actionDescription = "generated and saved " + values.length + " rows of random numbers";
+        } else if (cellWrite) {
+          range = escapedTab + "!" + cellWrite.cell;
+          values = [[cellWrite.value]];
+          actionDescription = "saved " + JSON.stringify(cellWrite.value) + " in cell " + cellWrite.cell;
+        } else {
+          const rows = markdownTableToSheetRows(latestAssistantMessage);
+          if (!rows.length) {
+            return res.status(400).json({
+              error: "I couldn't determine exactly what to write. Tell me a cell and value (for example, 'put A in A1') or ask for random numbers."
+            });
+          }
+          values = rows;
+          range = escapedTab + "!A1";
+          actionDescription = "saved " + rows.length + " rows of table data";
+        }
+        const result = await writeGoogleSheetValues(workspaceConnection, res, sheetWriteIntent ? sheetUrlMatch[1] : "", range, values);
+        return res.json({
+          reply: "Google Sheets confirmed the update: " + actionDescription + " in [" + sheet.title + "](" + sheet.url + "). Updated range: " + result.updatedRange + " (" + result.updatedCells + " cells).",
+          sheetWrite: { success: true, url: sheet.url, ...result },
+          search: { requested: false, performed: false, queries: [], sources: [] }
+        });
       } catch (error) {
         console.error("Google Sheets chat write failed:", error.status || "", error.message);
-        return res.status(502).json({ error: "I couldn't save the changes to Google Sheets. Check edit access and reconnect Google Sheets if needed." });
+        return res.status(502).json({ error: "Google Sheets did not confirm the change, so I did not mark it as saved. Check edit access and reconnect Google Sheets if needed." });
       }
     }
     // Keep the most recently shared Google Docs link available for follow-up messages.
