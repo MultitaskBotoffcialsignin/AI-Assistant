@@ -102,16 +102,16 @@ function saveCurrentChat() {
   let chat = state.chats.find(c => c.id === state.chatId);
   if (!chat) { chat={id:state.chatId || crypto.randomUUID(),title:state.messages.find(m=>m.role==="user")?.content.slice(0,42)||"New chat",messages:[]};state.chatId=chat.id;state.chats.push(chat); }
   chat.messages=state.messages.slice(); updateHistory();
-  try { sessionStorage.setItem("ai-assistant-chats",JSON.stringify(state.chats)); } catch {}
+  try { localStorage.setItem("ai-assistant-chats",JSON.stringify(state.chats.slice(-50))); localStorage.setItem("ai-assistant-active-chat",state.chatId); } catch { toast("Chat history could not be saved. Browser storage may be full."); }
 }
 function loadChat(id) {
   const chat=state.chats.find(c=>c.id===id);if(!chat)return;
-  state.chatId=id;state.messages=chat.messages.slice();$("messages").replaceChildren();
+  state.chatId=id;try{localStorage.setItem("ai-assistant-active-chat",id);}catch{}state.messages=chat.messages.slice();$("messages").replaceChildren();
   state.messages.forEach(m=>addMessage(m.role,m.content));$("welcome").style.display="none";switchView("chat");
 }
 function newChat() {
   if (state.messages.length) saveCurrentChat();
-  state.chatId=crypto.randomUUID();state.messages=[];$("messages").replaceChildren();$("welcome").style.display="block";$("chatInput").value="";switchView("chat");
+  state.chatId=crypto.randomUUID();try{localStorage.setItem("ai-assistant-active-chat",state.chatId);}catch{}state.messages=[];$("messages").replaceChildren();$("welcome").style.display="block";$("chatInput").value="";switchView("chat");
 }
 let youtubeQueue = [];
 let currentVideo = null;
@@ -566,7 +566,7 @@ async function sendMessage(text) {
   renderPendingAttachments();
   state.busy=true;activeChatController=new AbortController();setSendButtonWorking(true);$("welcome").style.display="none";
   const attachmentLabel = attachments.length ? "\n\n📎 " + attachments.map(item => item.name).join(", ") : "";
-  state.messages.push({role:"user",content:prompt + attachmentLabel});addMessage("user",prompt + attachmentLabel);
+  state.messages.push({role:"user",content:prompt + attachmentLabel});addMessage("user",prompt + attachmentLabel);saveCurrentChat();
   // Check safety before local commands or any AI request.
   try {
     const moderationResponse = await fetch("/api/moderation/check", {
@@ -1047,5 +1047,9 @@ async function checkHealth(){
   try{const r=await fetch("/api/health");const d=await r.json();$("systemStatus").textContent=d.aiConfigured?"AI ready":"AI setup needed";}
   catch{$("systemStatus").textContent="Server unavailable";}
 }
-try{state.chats=JSON.parse(sessionStorage.getItem("ai-assistant-chats")||"[]");}catch{state.chats=[];}
-updateHistory();checkHealth();checkAuthentication();handleGithubRedirect();handleWorkspaceRedirect();
+try{state.chats=JSON.parse(localStorage.getItem("ai-assistant-chats")||"[]");if(!Array.isArray(state.chats))state.chats=[];}catch{state.chats=[];}
+updateHistory();
+const savedActiveChat=localStorage.getItem("ai-assistant-active-chat");
+if(savedActiveChat&&state.chats.some(chat=>chat.id===savedActiveChat))loadChat(savedActiveChat);
+else if(state.chats.length)loadChat(state.chats[state.chats.length-1].id);
+checkHealth();checkAuthentication();handleGithubRedirect();handleWorkspaceRedirect();
