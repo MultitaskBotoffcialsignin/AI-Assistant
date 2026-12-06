@@ -1375,7 +1375,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     } else if (asksForForms && (!workspaceConnection || !workspaceConnection.services.includes("forms"))) {
       formsContext = "Google Forms is not connected. Ask the user to connect Google Forms in Extensions.";
     }
-    const asksForCalendar = /\b(?:google\s+calendar|my\s+calendar|calendar|upcoming\s+events?|events?\s+on\s+my)\b/i.test(latestUserMessage) &&
+    const asksForCalendar = /\b(?:google\s+calend(?:a|e)r|my\s+calend(?:a|e)r|calend(?:a|e)r|upcoming\s+events?|events?\s+on\s+my)\b/i.test(latestUserMessage) &&
       /\b(?:show|list|check|what|when|view|upcoming|next|today|tomorrow|schedule)\b/i.test(latestUserMessage);
     const asksToCreateCalendarEvent = /\b(?:create|add|schedule|book)\b/i.test(latestUserInstruction) &&
       /\b(?:calendar|event|meeting|appointment)\b/i.test(latestUserInstruction);
