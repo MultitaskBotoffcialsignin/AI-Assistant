@@ -71,6 +71,10 @@
               <button class="primary-btn" id="youtubeSearchButton" type="submit">Search YouTube</button>
             </form>
             <div id="youtubeResults" class="youtube-results" aria-live="polite"><p class="youtube-empty">Search for a song or video to get started.</p></div>
+            <section class="queue-panel" aria-live="polite">
+              <div class="queue-heading"><h2>Music queue</h2><span id="queueStatus">Up next: 0 songs</span></div>
+              <div id="queueList" class="queue-list"><p class="youtube-empty">Your queue is empty.</p></div>
+            </section>
           </div>
           <div class="notice">Playback uses YouTube's standard embedded video player. Some videos may not allow embedding or may be unavailable in your region. YouTube controls and ads are provided by YouTube.</div>
           <div class="provider-grid amazon-provider">
